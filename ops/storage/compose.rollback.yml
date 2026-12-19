@@ -1,0 +1,6 @@
+# Use after freezing writers and restoring the old media-service/.env.
+services:
+  media-service:
+    image: ${LEGACY_MEDIA_IMAGE:?Set the preserved pre-RustFS media-service image tag}
+    build: !reset null
+    depends_on: !reset {}

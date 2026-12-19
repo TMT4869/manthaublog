@@ -21,7 +21,7 @@ type Config struct {
 }
 
 func Load() *Config {
-	_ = godotenv.Load()
+	_ = godotenv.Load(".env.local")
 	return &Config{
 		Port:                   getEnv("PORT", "8080"),
 		JWKSURI:                getEnv("JWT_JWKS_URI", "http://localhost:8081/.well-known/jwks.json"),

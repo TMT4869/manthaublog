@@ -11,7 +11,10 @@ import (
 )
 
 type Notification struct {
-	ID        string    `json:"id,omitempty"`
+	ID string `json:"id,omitempty"`
+	// EventID is the source event's id. Together with UserID and Type it identifies a notification,
+	// so redelivered events never create a second copy for the same recipient.
+	EventID   string    `json:"-"`
 	UserID    string    `json:"userId"`
 	Type      string    `json:"type"`
 	Title     string    `json:"title"`
@@ -27,8 +30,8 @@ func (n Notification) ToJSON() string {
 }
 
 type Storer interface {
-	Save(ctx context.Context, n Notification) (Notification, error)
-	BatchInsert(ctx context.Context, notifications []Notification) error
+	// Insert stores notifications idempotently and returns only the ones that were new.
+	Insert(ctx context.Context, notifications []Notification) ([]Notification, error)
 	List(ctx context.Context, userID string, limit, offset int) ([]Notification, error)
 	MarkRead(ctx context.Context, id, userID string) error
 	MarkAllRead(ctx context.Context, userID string) error
@@ -43,11 +46,25 @@ func New(col *mongo.Collection) *Store {
 }
 
 func (s *Store) Migrate(ctx context.Context) error {
-	_, err := s.col.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.D{
-			{Key: "user_id", Value: 1},
-			{Key: "is_read", Value: 1},
-			{Key: "created_at", Value: -1},
+	_, err := s.col.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys: bson.D{
+				{Key: "user_id", Value: 1},
+				{Key: "is_read", Value: 1},
+				{Key: "created_at", Value: -1},
+			},
+		},
+		{
+			// Dedupe per (event, recipient, type). Partial: documents written before event_id existed are exempt.
+			Keys: bson.D{
+				{Key: "event_id", Value: 1},
+				{Key: "user_id", Value: 1},
+				{Key: "type", Value: 1},
+			},
+			Options: options.Index().
+				SetName("uniq_event_user_type").
+				SetUnique(true).
+				SetPartialFilterExpression(bson.M{"event_id": bson.M{"$exists": true}}),
 		},
 	})
 	return err
@@ -55,6 +72,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 
 type notifDoc struct {
 	ID        bson.ObjectID `bson:"_id,omitempty"`
+	EventID   string        `bson:"event_id,omitempty"`
 	UserID    string        `bson:"user_id"`
 	Type      string        `bson:"type"`
 	Title     string        `bson:"title"`
@@ -67,6 +85,7 @@ type notifDoc struct {
 func (d notifDoc) toNotification() Notification {
 	return Notification{
 		ID:        d.ID.Hex(),
+		EventID:   d.EventID,
 		UserID:    d.UserID,
 		Type:      d.Type,
 		Title:     d.Title,
@@ -77,44 +96,42 @@ func (d notifDoc) toNotification() Notification {
 	}
 }
 
-func (s *Store) Save(ctx context.Context, n Notification) (Notification, error) {
-	doc := notifDoc{
-		UserID:    n.UserID,
-		Type:      n.Type,
-		Title:     n.Title,
-		Body:      n.Body,
-		Link:      n.Link,
-		IsRead:    false,
-		CreatedAt: time.Now().UTC(),
-	}
-	res, err := s.col.InsertOne(ctx, doc)
-	if err != nil {
-		return n, err
-	}
-	n.ID = res.InsertedID.(bson.ObjectID).Hex()
-	n.CreatedAt = doc.CreatedAt
-	return n, nil
-}
-
-func (s *Store) BatchInsert(ctx context.Context, notifications []Notification) error {
+func (s *Store) Insert(ctx context.Context, notifications []Notification) ([]Notification, error) {
 	if len(notifications) == 0 {
-		return nil
+		return nil, nil
 	}
 	now := time.Now().UTC()
-	docs := make([]any, len(notifications))
+	models := make([]mongo.WriteModel, len(notifications))
 	for i, n := range notifications {
-		docs[i] = notifDoc{
-			UserID:    n.UserID,
-			Type:      n.Type,
-			Title:     n.Title,
-			Body:      n.Body,
-			Link:      n.Link,
-			IsRead:    false,
-			CreatedAt: now,
-		}
+		models[i] = mongo.NewUpdateOneModel().
+			SetFilter(bson.M{"event_id": n.EventID, "user_id": n.UserID, "type": n.Type}).
+			SetUpdate(bson.M{"$setOnInsert": notifDoc{
+				EventID:   n.EventID,
+				UserID:    n.UserID,
+				Type:      n.Type,
+				Title:     n.Title,
+				Body:      n.Body,
+				Link:      n.Link,
+				IsRead:    false,
+				CreatedAt: now,
+			}}).
+			SetUpsert(true)
 	}
-	_, err := s.col.InsertMany(ctx, docs)
-	return err
+	res, err := s.col.BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false))
+	if err != nil {
+		return nil, err
+	}
+
+	inserted := make([]Notification, 0, len(res.UpsertedIDs))
+	for idx, id := range res.UpsertedIDs {
+		n := notifications[idx]
+		if oid, ok := id.(bson.ObjectID); ok {
+			n.ID = oid.Hex()
+		}
+		n.CreatedAt = now
+		inserted = append(inserted, n)
+	}
+	return inserted, nil
 }
 
 func (s *Store) List(ctx context.Context, userID string, limit, offset int) ([]Notification, error) {

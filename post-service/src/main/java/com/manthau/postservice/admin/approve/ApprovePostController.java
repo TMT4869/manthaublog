@@ -14,8 +14,9 @@ public class ApprovePostController {
     private final ApprovePostHandler handler;
 
     @PostMapping("/api/admin/posts/{id}/approve")
-    public ResponseEntity<Void> approve(@PathVariable UUID id) {
-        handler.handle(id, UserPrincipal.current());
+    public ResponseEntity<Void> approve(@PathVariable UUID id,
+                                        @RequestBody(required = false) ApprovePostRequest req) {
+        handler.handle(id, req != null ? req.version() : null, UserPrincipal.current());
         return ResponseEntity.noContent().build();
     }
 }

@@ -24,7 +24,7 @@ A microservices-based blog platform where users write posts, admins review and p
 | Cache & Pub/Sub | Redis |
 | Databases | PostgreSQL, MongoDB |
 | Search | Elasticsearch |
-| Object storage | MinIO (S3-compatible) |
+| Object storage | RustFS 1.0.4 (S3-compatible, AWS SDK for Go v2) |
 | Real-time | WebSocket + Redis Pub/Sub |
 | Containerization | Docker + Docker Compose |
 
@@ -44,35 +44,45 @@ cd manthaublog
 
 ### 2. Configure environment variables
 
-Copy the root `.env.example` and each service's `.env.example`, then fill in the required secrets:
+Each folder has a committed `.env` that only lists, as comments, the variables to set.
+Real values go in `.env.local` next to it (ignored by Git). Create the root one and one per service:
 
 ```bash
-cp .env.example .env
-cp api-gateway/.env.example          api-gateway/.env
-cp auth-service/.env.example         auth-service/.env
-cp user-service/.env.example         user-service/.env
-cp post-service/.env.example         post-service/.env
-cp comment-service/.env.example      comment-service/.env
-cp search-service/.env.example       search-service/.env
-cp notification-service/.env.example notification-service/.env
-cp analytics-service/.env.example    analytics-service/.env
-cp media-service/.env.example        media-service/.env
+for d in . api-gateway auth-service user-service post-service comment-service \
+         search-service notification-service analytics-service media-service; do
+  grep -E '^#   [A-Z_]+=' "$d/.env" | sed 's/^#   //; s/   <- .*//' > "$d/.env.local"
+done
 ```
 
-At minimum, set these values in the root `.env`:
+The lines marked `<- required` are secrets and come out empty: fill them in.
+
+At minimum, set these values in the root `.env.local`:
 
 ```env
 POSTGRES_PASSWORD=your_postgres_password
 RABBITMQ_DEFAULT_PASS=your_rabbitmq_password
-MINIO_ROOT_PASSWORD=your_minio_password
+RUSTFS_ACCESS_KEY=rustfsadmin
+RUSTFS_SECRET_KEY=your_rustfs_secret
 ```
 
-Then set service-specific secrets (OAuth2 client credentials, SMTP credentials, etc.) in each service's `.env` file. JWT verification uses the auth service JWKS endpoint; only `auth-service` needs a private signing key if you do not want an ephemeral development key.
+Then set service-specific secrets (OAuth2 client credentials, SMTP credentials, etc.) in each service's `.env.local` file. JWT verification uses the auth service JWKS endpoint; only `auth-service` needs a private signing key if you do not want an ephemeral development key.
+
+Set `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `media-service/.env.local` to the same
+credentials as RustFS. Keep `S3_BUCKET` consistent in both env files. The internal
+endpoint is `http://rustfs:9000`; `MEDIA_PUBLIC_BASE_URL=http://localhost:9000/media`
+includes the bucket and is the browser-facing URL. Runtime credentials are explicit;
+there is no fallback to a local AWS profile. Local Compose uses the same credentials
+for bootstrap and runtime; separate least-privilege credentials are needed before
+exposing this setup beyond a local machine.
+
+**Existing MinIO installations:** do not run the new stack over the old deployment
+until following the [storage migration runbook](ops/storage/README.md). The migration
+is manual, preserves the old volume, and requires a media maintenance window.
 
 ### 3. Start all services
 
 ```bash
-docker compose up --build
+docker compose --env-file .env.local up --build
 ```
 
 Docker Compose handles startup order automatically. Once all containers are healthy, the API Gateway is available at `http://localhost:8080`.
@@ -91,4 +101,16 @@ Docker Compose handles startup order automatically. Once all containers are heal
 | Analytics Service | 8087 |
 | Media Service | 8088 |
 | RabbitMQ Management UI | 15672 |
-| MinIO Console | 9001 |
+| RustFS S3 API (localhost only) | 9000 |
+| RustFS Console (localhost only) | 9001 |
+
+Compose waits for RustFS health and a successful `storage-init` before starting
+media-service. Bootstrap creates the bucket and grants anonymous `GetObject` only;
+listing, writing and deleting remain authenticated. Single-node/single-drive is
+not HA and cannot be expanded in place into a multi-drive pool.
+
+## Storage Validation
+
+From `media-service`, run `go test ./...` and `go build ./...`. The RustFS
+integration suite is opt-in and creates/deletes only uniquely named test buckets;
+see the [runbook](ops/storage/README.md#validation). No test migrates the real media bucket.

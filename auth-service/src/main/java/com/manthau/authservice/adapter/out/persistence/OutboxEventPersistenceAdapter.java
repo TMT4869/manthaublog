@@ -4,7 +4,9 @@ import com.manthau.authservice.adapter.out.persistence.entity.OutboxEventEntity;
 import com.manthau.authservice.adapter.out.persistence.jpa.OutboxEventJpaRepository;
 import com.manthau.authservice.application.port.out.OutboxEventPort;
 import com.manthau.authservice.domain.model.OutboxEvent;
+import com.manthau.authservice.infrastructure.filter.TraceFilter;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -20,6 +22,7 @@ public class OutboxEventPersistenceAdapter implements OutboxEventPort {
                 .aggregateId(event.getAggregateId())
                 .eventType(event.getEventType())
                 .payload(event.getPayload())
+                .traceId(MDC.get(TraceFilter.TRACE_ID))
                 .createdAt(event.getCreatedAt())
                 .build());
     }

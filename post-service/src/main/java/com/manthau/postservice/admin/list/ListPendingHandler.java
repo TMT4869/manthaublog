@@ -17,9 +17,11 @@ public class ListPendingHandler {
     private final PostRepository postRepository;
 
     @Transactional(readOnly = true)
-    public Page<PostSummaryDto> handle(int page, int size) {
+    public Page<PostSummaryDto> handle(int page, int size, String language) {
         PageRequest pageable = PageRequest.of(page, size, Sort.by("submittedAt").ascending());
-        return postRepository.findByStatus(PostStatus.pending_review, pageable)
-                .map(PostSummaryDto::from);
+        var posts = language == null || language.isBlank()
+                ? postRepository.findByStatus(PostStatus.pending_review, pageable)
+                : postRepository.findByStatusAndLanguage(PostStatus.pending_review, language, pageable);
+        return posts.map(PostSummaryDto::from);
     }
 }

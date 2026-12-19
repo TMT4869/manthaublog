@@ -3,12 +3,14 @@ package com.manthau.userservice.feature.profile;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
+@DynamicUpdate // write only changed columns: a profile edit must not restore stale counters
 @Table(
         name = "user_profiles",
         uniqueConstraints = @UniqueConstraint(
@@ -25,7 +27,7 @@ public class UserProfile {
 
     @Id
     @Column(nullable = false, updatable = false)
-    private UUID id; // Cùng UUID với Auth Service, không auto-generate
+    private UUID id; // Same UUID as Auth Service; not auto-generated.
 
     @Column(unique = true, nullable = false, length = 50)
     private String username;
@@ -60,7 +62,7 @@ public class UserProfile {
     @Builder.Default
     private int postsCount = 0;
 
-    // ACTIVE: bình thường | BANNED: bị khóa bởi admin | DELETED: tự xóa tài khoản
+    // ACTIVE: normal | BANNED: blocked by an admin | DELETED: self-deleted account
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default

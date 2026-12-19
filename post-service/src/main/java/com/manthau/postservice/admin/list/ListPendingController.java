@@ -14,8 +14,9 @@ public class ListPendingController {
     @GetMapping("/api/admin/posts/pending")
     public Page<PostSummaryDto> listPending(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String lang
     ) {
-        return handler.handle(page, size);
+        return handler.handle(page, size, lang);
     }
 }

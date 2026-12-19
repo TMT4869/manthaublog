@@ -60,30 +60,20 @@ func main() {
 			logger.Error("RabbitMQ close failed", zap.Error(err))
 		}
 	}(conn)
-
-	ch, err := conn.Channel()
-	if err != nil {
-		logger.Fatal("RabbitMQ channel failed", zap.Error(err))
-	}
-	defer func(ch *amqp.Channel) {
-		err := ch.Close()
-		if err != nil {
-			logger.Error("RabbitMQ channel close failed", zap.Error(err))
+	// No in-process reconnect: on broker connection loss exit, so the container restarts
+	// (restart: unless-stopped), re-declares its topology and re-subscribes. Unacked
+	// messages stay in their queues and are redelivered.
+	go func() {
+		if amqpErr := <-conn.NotifyClose(make(chan *amqp.Error, 1)); amqpErr != nil {
+			logger.Fatal("RabbitMQ connection lost, exiting for restart", zap.Error(amqpErr))
 		}
-	}(ch)
+	}()
 
 	pub := publisher.New(rdb)
-	userClient := client.NewUserClient(cfg.AuthServiceURL)
+	lookup := client.New(cfg.AuthServiceURL, cfg.UserServiceURL, cfg.PostServiceURL)
 	h := hub.New(rdb, logger)
-	c := consumer.New(ch, store, pub, userClient, cfg, logger)
-
-	go c.ConsumePostSubmitted()
-	go c.ConsumePostApproved()
-	go c.ConsumePostRejected()
-	go c.ConsumeUserFollowed()
-	go c.ConsumeCommentCreated()
-	go c.ConsumeEmailSend()
-	go c.ConsumeNewsletter()
+	handlers := consumer.NewHandlers(store, pub, lookup, logger)
+	consumer.New(conn, handlers, cfg, logger).Start()
 
 	hdl := handler.New(store, h, logger)
 

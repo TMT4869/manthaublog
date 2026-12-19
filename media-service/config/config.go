@@ -1,7 +1,11 @@
 package config
 
 import (
+	"fmt"
 	"os"
+	"time"
+
+	"media-service/storage"
 
 	"github.com/joho/godotenv"
 )
@@ -11,26 +15,36 @@ type Config struct {
 	StoragePath string // used by LocalStorage fallback + static file route
 	RabbitMQURL string
 
-	MinioEndpoint  string
-	MinioAccessKey string
-	MinioSecretKey string
-	MinioBucket    string
-	MinioUseSSL    bool
+	S3 storage.S3Config
 }
 
-func Load() *Config {
-	_ = godotenv.Load()
+func Load() (*Config, error) {
+	_ = godotenv.Load(".env.local")
+	timeout, err := time.ParseDuration(getEnv("S3_TIMEOUT", "30s"))
+	if err != nil {
+		return nil, fmt.Errorf("S3_TIMEOUT: %w", err)
+	}
+	s3cfg := storage.S3Config{
+		ClientConfig: storage.ClientConfig{
+			Endpoint:  getEnv("S3_ENDPOINT", "http://rustfs:9000"),
+			Region:    getEnv("S3_REGION", "us-east-1"),
+			AccessKey: os.Getenv("S3_ACCESS_KEY"),
+			SecretKey: os.Getenv("S3_SECRET_KEY"),
+		},
+		Bucket:        getEnv("S3_BUCKET", "media"),
+		PublicBaseURL: getEnv("MEDIA_PUBLIC_BASE_URL", "http://localhost:9000/media"),
+		Timeout:       timeout,
+	}
+	if err := s3cfg.Validate(); err != nil {
+		return nil, err
+	}
 	return &Config{
 		Port:        getEnv("SERVER_PORT", "8088"),
 		StoragePath: getEnv("STORAGE_PATH", "/app/storage"),
 		RabbitMQURL: buildRabbitMQURL(),
 
-		MinioEndpoint:  getEnv("MINIO_ENDPOINT", "minio:9000"),
-		MinioAccessKey: getEnv("MINIO_ACCESS_KEY", "minioadmin"),
-		MinioSecretKey: getEnv("MINIO_SECRET_KEY", "minioadmin"),
-		MinioBucket:    getEnv("MINIO_BUCKET", "media"),
-		MinioUseSSL:    getEnv("MINIO_USE_SSL", "false") == "true",
-	}
+		S3: s3cfg,
+	}, nil
 }
 
 func buildRabbitMQURL() string {

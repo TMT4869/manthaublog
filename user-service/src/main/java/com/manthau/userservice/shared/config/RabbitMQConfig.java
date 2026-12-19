@@ -11,10 +11,13 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RabbitMQConfig {
 
+    public static final String DLX_NAME = "dlx.exchange";
+    public static final String DLQ_NAME = "dlq.messages";
+
     // User exchange & queues
     public static final String USER_EXCHANGE        = "user.exchange";
     public static final String USER_REGISTERED_QUEUE = "user.registered.queue";
-    public static final String USER_FOLLOWED_QUEUE   = "user.followed.queue";
+    // user.followed is consumed by notification-service (queue notification.user.followed).
 
     // Post exchanges (consumed by this service)
     public static final String POST_APPROVED_EXCHANGE = "post.approved";
@@ -52,13 +55,6 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    Queue userFollowedQueue() {
-        return QueueBuilder.durable(USER_FOLLOWED_QUEUE)
-                .withArgument(KEY, DLX)
-                .build();
-    }
-
-    @Bean
     Queue postApprovedQueue() {
         return QueueBuilder.durable(POST_APPROVED_QUEUE)
                 .withArgument(KEY, DLX)
@@ -80,18 +76,42 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    Binding userFollowedBinding(Queue userFollowedQueue, TopicExchange userExchange) {
-        return BindingBuilder.bind(userFollowedQueue).to(userExchange).with("user.followed");
-    }
-
-    @Bean
     Binding postApprovedBinding(Queue postApprovedQueue, TopicExchange postApprovedExchange) {
-        return BindingBuilder.bind(postApprovedQueue).to(postApprovedExchange).with(POST_APPROVED_EXCHANGE);
+        return BindingBuilder.bind(postApprovedQueue).to(postApprovedExchange).with("#");
     }
 
     @Bean
     Binding postArchivedBinding(Queue postArchivedQueue, TopicExchange postArchivedExchange) {
-        return BindingBuilder.bind(postArchivedQueue).to(postArchivedExchange).with(POST_ARCHIVED_EXCHANGE);
+        return BindingBuilder.bind(postArchivedQueue).to(postArchivedExchange).with("#");
+    }
+
+    // Dead-letter target for messages rejected after listener retries are exhausted.
+    // Declared identically by every Java consumer so it exists whichever starts first.
+    @Bean
+    FanoutExchange deadLetterExchange() {
+        return new FanoutExchange(DLX_NAME);
+    }
+
+    @Bean
+    Queue deadLetterQueue() {
+        return QueueBuilder.durable(DLQ_NAME).build();
+    }
+
+    @Bean
+    Binding deadLetterBinding(Queue deadLetterQueue, FanoutExchange deadLetterExchange) {
+        return BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange);
+    }
+
+    /**
+     * Queues that must exist before this service may publish, even while their consumers are down.
+     * Without them the broker confirms an event after routing it to the other queues only, and the
+     * missing consumer never sees it. Declared on every new connection, so a rebuilt broker is
+     * covered too. Source of truth: ops/rabbitmq/definitions.json (checked by TopologyContractTest).
+     */
+    @Bean
+    Declarables requiredSubscribers(TopicExchange userExchange) {
+        Queue followed = QueueBuilder.durable("notification.user.followed").withArgument(KEY, DLX).build();
+        return new Declarables(followed, BindingBuilder.bind(followed).to(userExchange).with("user.followed"));
     }
 
     // --- Infrastructure ---
@@ -105,6 +125,7 @@ public class RabbitMQConfig {
     RabbitTemplate rabbitTemplate(ConnectionFactory connectionFactory, MessageConverter messageConverter) {
         RabbitTemplate template = new RabbitTemplate(connectionFactory);
         template.setMessageConverter(messageConverter);
+        template.setMandatory(true); // unroutable messages come back instead of vanishing
         return template;
     }
 }

@@ -26,13 +26,16 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Before "/api/posts/{slug}", which would match it too.
+                        .requestMatchers("/api/posts/feed").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/posts", "/api/posts/{slug}",
                                 "/api/tags", "/api/tags/{slug}/posts",
                                 "/api/categories", "/api/categories/{slug}/posts"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/internal/**").permitAll()
-                        .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/info",
+                                "/actuator/metrics/outbox.oldest.pending.age").permitAll()
                         .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .anyRequest().authenticated()
                 )

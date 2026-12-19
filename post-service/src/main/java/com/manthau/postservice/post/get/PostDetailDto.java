@@ -11,6 +11,7 @@ import java.util.UUID;
 
 public record PostDetailDto(
         UUID id,
+        long version,
         UUID authorId,
         String title,
         String slug,
@@ -35,7 +36,7 @@ public record PostDetailDto(
                 .sorted()
                 .toList();
         return new PostDetailDto(
-                post.getId(), post.getAuthorId(), post.getTitle(), post.getSlug(),
+                post.getId(), post.getVersion(), post.getAuthorId(), post.getTitle(), post.getSlug(),
                 post.getContent(), post.getContentHtml(), post.getExcerpt(),
                 post.getCoverImageUrl(), post.getLanguage(), post.getToc(),
                 post.getStatus(), post.getReadingTimeMinutes(), post.getViewCount(),

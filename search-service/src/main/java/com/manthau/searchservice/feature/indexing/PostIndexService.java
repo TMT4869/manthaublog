@@ -17,12 +17,17 @@ public class PostIndexService {
     private final PostIndexClient indexClient;
     private final AuthorProfileClient authorProfileClient;
 
-    public void indexPost(UUID postId) {
-        InternalPostDto dto = indexClient.fetchPost(postId);
+    /** Brings the index in line with post-service: indexed iff currently published. Idempotent. */
+    public void reconcile(UUID postId) {
+        indexClient.fetchPublishedPost(postId).ifPresentOrElse(
+                this::index,
+                () -> unindexPost(postId.toString()));
+    }
+
+    private void index(InternalPostDto dto) {
         AuthorProfileDto author = fetchAuthorProfile(dto);
-        PostDocument doc = PostDocument.from(dto, author);
-        repository.save(doc);
-        log.info("Indexed post {}", postId);
+        repository.save(PostDocument.from(dto, author)); // save by id = upsert
+        log.info("Indexed post {}", dto.id());
     }
 
     public void unindexPost(String postId) {

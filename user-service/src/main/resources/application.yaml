@@ -1,28 +1,80 @@
 spring:
   config:
-    import: optional:file:.env[.properties]
+    import: optional:file:.env.local[.properties]
   application:
     name: user-service
 
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/user_service}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/user_db}
     username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
 
   jpa:
     hibernate:
-      ddl-auto: ${JPA_DDL_AUTO:update}
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     show-sql: ${JPA_SHOW_SQL:true}
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:true}
+    baseline-version: ${FLYWAY_BASELINE_VERSION:0}
+    clean-disabled: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASS:guest}
+    # Outbox publisher waits for broker confirms and detects unroutable messages.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    connection-timeout: ${RABBITMQ_CONNECTION_TIMEOUT:3s}
+    listener:
+      simple:
+        # Bounded retry, then reject without requeue -> dead-letter (dlx.exchange -> dlq.messages)
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: ${RABBITMQ_LISTENER_MAX_ATTEMPTS:5}
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 10s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+logging:
+  pattern:
+    # Local console; containers log JSON (LOGGING_STRUCTURED_FORMAT_CONSOLE), which includes both fields.
+    correlation: "[%X{traceId:-}] [%X{eventId:-}] "
 
 server:
   port: 8082
 
 app:
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
+    batch-size: 100
+    confirm-timeout-ms: 5000
+  post-service:
+    url: ${POST_SERVICE_URL:http://localhost:8083}
+    connect-timeout: 1s
+    read-timeout: 5s
+  posts-count:
+    # Rebuild posts_count from post-service once more at startup, even if it already ran.
+    force-reconcile: ${POSTS_COUNT_FORCE_RECONCILE:false}
   jwt:
     jwks-uri: ${JWT_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
-  rabbitmq:
-    exchange: user.exchange
+

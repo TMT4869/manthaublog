@@ -4,3 +4,4 @@
 *.iml
 *.log
 .env
+.env.local

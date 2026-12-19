@@ -1,17 +1,23 @@
 # syntax=docker/dockerfile:1.7
+# Production image: static binary on distroless (no shell), non-root.
+# Local/e2e builds use Dockerfile.dev.
+ARG GO_IMAGE=golang:1.27.5-alpine3.25
+ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot
 
-FROM golang:1.25-alpine AS builder
-WORKDIR /app
-
+FROM ${GO_IMAGE} AS build
+WORKDIR /src
+ENV CGO_ENABLED=0 GOOS=linux
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-RUN go mod tidy && CGO_ENABLED=0 GOOS=linux go build -trimpath -o media-service .
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/media-service . \
+ && go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/storage-admin ./cmd/storage-admin
 
-FROM alpine:3.21
+FROM ${RUNTIME_IMAGE}
 WORKDIR /app
-RUN apk --no-cache add ca-certificates tzdata
-
-COPY --from=builder /app/media-service .
-
+COPY --from=build /out/ /app/
+USER nonroot:nonroot
 EXPOSE 8088
-
 ENTRYPOINT ["/app/media-service"]

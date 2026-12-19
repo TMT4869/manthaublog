@@ -4,6 +4,7 @@ import com.manthau.postservice.category.domain.Category;
 import com.manthau.postservice.tag.domain.PostTag;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -11,6 +12,7 @@ import java.time.Instant;
 import java.util.*;
 
 @Entity
+@DynamicUpdate // write only changed columns: an edit must not restore a stale view_count
 @Table(name = "posts")
 @Getter @Setter
 @NoArgsConstructor
@@ -21,6 +23,14 @@ public class Post {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
+
+    /**
+     * Moderation version: bumped by content edits (via @Version) and by the conditional status
+     * updates in {@link PostRepository}. View-count updates leave it alone.
+     */
+    @Version
+    @Column(nullable = false)
+    private Long version;
 
     @Column(name = "author_id", nullable = false)
     private UUID authorId;

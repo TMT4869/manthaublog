@@ -1,6 +1,7 @@
 package com.manthau.commentservice.comment.list;
 
 import com.manthau.commentservice.comment.domain.Comment;
+import com.manthau.commentservice.reaction.domain.ReactionType;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -16,9 +17,14 @@ public record CommentDto(
         boolean deleted,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
+        ReactionType myVote,
         List<CommentDto> replies
 ) {
     public static CommentDto from(Comment c) {
+        return from(c, null);
+    }
+
+    public static CommentDto from(Comment c, ReactionType myVote) {
         return new CommentDto(
                 c.getId(),
                 c.getPostId(),
@@ -28,6 +34,7 @@ public record CommentDto(
                 c.isDeleted(),
                 c.getCreatedAt(),
                 c.getUpdatedAt(),
+                c.isDeleted() ? null : myVote,
                 new ArrayList<>()
         );
     }

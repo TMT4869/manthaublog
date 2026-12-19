@@ -15,7 +15,7 @@ type Config struct {
 }
 
 func Load() *Config {
-	_ = godotenv.Load()
+	_ = godotenv.Load(".env.local")
 	return &Config{
 		Port:          getEnv("SERVER_PORT", "8087"),
 		DatabaseURL:   getEnv("DATABASE_URL", "postgres://postgres:secret@postgres:5432/analytics_db"),

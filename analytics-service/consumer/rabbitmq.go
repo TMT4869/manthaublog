@@ -9,10 +9,17 @@ import (
 	"go.uber.org/zap"
 )
 
+// Contract (docs/14-event-contract.md): exchange "post.view.tracked" (topic, owned by
+// post-service), routing key "post.view.tracked", camelCase JSON.
+const (
+	postViewTrackedExchange = "post.view.tracked"
+	postViewTrackedQueue    = "analytics.post-view-tracked"
+)
+
 type PostViewEvent struct {
-	PostID   string  `json:"post_id"`
-	ViewerID *string `json:"viewer_id"`
-	IPHash   *string `json:"ip_hash"`
+	PostID   string  `json:"postId"`
+	ViewerID *string `json:"viewerId"`
+	IPHash   *string `json:"ipHash"`
 	Referrer *string `json:"referrer"`
 }
 
@@ -28,16 +35,17 @@ func New(ch *amqp.Channel, viewBuf *buffer.ViewBuffer, detailBuf *buffer.DetailB
 }
 
 func (c *Consumer) ConsumePostViewTracked() {
-	if err := c.ch.ExchangeDeclare("post.events", "topic", true, false, false, false, nil); err != nil {
+	// Declared with the same arguments as post-service so either side may start first.
+	if err := c.ch.ExchangeDeclare(postViewTrackedExchange, "topic", true, false, false, false, nil); err != nil {
 		c.logger.Fatal("exchange declare failed", zap.Error(err))
 	}
 
-	q, err := c.ch.QueueDeclare("analytics.post-view-tracked", true, false, false, false, nil)
+	q, err := c.ch.QueueDeclare(postViewTrackedQueue, true, false, false, false, nil)
 	if err != nil {
 		c.logger.Fatal("queue declare failed", zap.Error(err))
 	}
 
-	if err := c.ch.QueueBind(q.Name, "post.view.tracked", "post.events", false, nil); err != nil {
+	if err := c.ch.QueueBind(q.Name, "#", postViewTrackedExchange, false, nil); err != nil {
 		c.logger.Fatal("queue bind failed", zap.Error(err))
 	}
 
@@ -48,8 +56,8 @@ func (c *Consumer) ConsumePostViewTracked() {
 
 	for msg := range msgs {
 		var event PostViewEvent
-		if err := json.Unmarshal(msg.Body, &event); err != nil {
-			c.logger.Warn("unmarshal event failed", zap.Error(err))
+		if err := json.Unmarshal(msg.Body, &event); err != nil || event.PostID == "" {
+			c.logger.Warn("invalid post.view.tracked event", zap.Error(err), zap.ByteString("body", msg.Body))
 			msg.Nack(false, false)
 			continue
 		}
@@ -57,6 +65,7 @@ func (c *Consumer) ConsumePostViewTracked() {
 		date := time.Now().Format("2006-01-02")
 		if err := c.viewBuf.Track(event.PostID, date); err != nil {
 			c.logger.Error("track view failed", zap.Error(err))
+			time.Sleep(time.Second) // Redis is down: the broker redelivers at once, do not spin
 			msg.Nack(false, true)
 			continue
 		}

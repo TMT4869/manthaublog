@@ -1,10 +1,12 @@
 package com.manthau.postservice.post.submit;
 
 import com.manthau.postservice.post.domain.Post;
+import com.manthau.postservice.post.domain.PostCacheEvictor;
 import com.manthau.postservice.post.domain.PostRepository;
 import com.manthau.postservice.post.domain.PostStatus;
-import com.manthau.postservice.post.event.PostEventPublisher;
+import com.manthau.postservice.post.event.PostEventOutbox;
 import com.manthau.postservice.shared.exception.BadRequestException;
+import com.manthau.postservice.shared.exception.ConflictException;
 import com.manthau.postservice.shared.exception.ForbiddenException;
 import com.manthau.postservice.shared.exception.NotFoundException;
 import com.manthau.postservice.shared.security.UserPrincipal;
@@ -25,24 +27,25 @@ public class SubmitPostHandler {
     );
 
     private final PostRepository postRepository;
-    private final PostEventPublisher eventPublisher;
+    private final PostEventOutbox events;
+    private final PostCacheEvictor cache;
 
     @Transactional
     public void handle(UUID postId, UserPrincipal user) {
-        Post post = postRepository.findById(postId)
+        Post current = postRepository.findById(postId)
                 .orElseThrow(() -> new NotFoundException("Post not found"));
-
-        if (!post.getAuthorId().equals(user.userId())) {
+        if (!current.getAuthorId().equals(user.userId())) {
             throw new ForbiddenException("Not the post owner");
         }
-        if (!SUBMITTABLE.contains(post.getStatus())) {
-            throw new BadRequestException("Cannot submit post with status: " + post.getStatus());
+        if (!SUBMITTABLE.contains(current.getStatus())) {
+            throw new BadRequestException("Cannot submit post with status: " + current.getStatus());
         }
 
-        post.setStatus(PostStatus.pending_review);
-        post.setSubmittedAt(Instant.now());
-        post.setRejectionReason(null);
-        postRepository.save(post);
-        eventPublisher.publishSubmitted(postId, user.userId());
+        if (postRepository.submitIfAllowed(postId, user.userId(), SUBMITTABLE, Instant.now()) == 0) {
+            throw new ConflictException("Post status changed concurrently");
+        }
+        Post post = postRepository.findById(postId).orElseThrow();
+        events.submitted(post);
+        cache.evictAfterCommit(postId);
     }
 }

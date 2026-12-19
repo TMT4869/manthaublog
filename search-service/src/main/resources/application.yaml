@@ -3,7 +3,7 @@ server:
 
 spring:
   config:
-    import: optional:file:.env[.properties]
+    import: optional:file:.env.local[.properties]
   application:
     name: search-service
 
@@ -22,6 +22,16 @@ spring:
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASS:guest}
     virtual-host: /
+    listener:
+      simple:
+        # Bounded retry, then reject without requeue -> dead-letter (dlx.exchange -> dlq.messages)
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: ${RABBITMQ_LISTENER_MAX_ATTEMPTS:5}
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 10s
 
 app:
   post-service:
@@ -33,6 +43,9 @@ app:
     suggestions-ttl-hours: 1
 
 logging:
+  pattern:
+    # Local console; containers log JSON (LOGGING_STRUCTURED_FORMAT_CONSOLE), which includes both fields.
+    correlation: "[%X{traceId:-}] [%X{eventId:-}] "
   level:
     "[com.manthau.searchservice]": DEBUG
     "[org.springframework.amqp]": WARN

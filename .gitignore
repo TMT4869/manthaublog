@@ -1,6 +1,8 @@
 ### Secrets ###
-.env
-**/.env
+# Real values live in .env.local; .env only holds notes and is committed.
+.env.local
+*.env
+!.env
 auth-service/jwks.json
 
 ### VS Code ###

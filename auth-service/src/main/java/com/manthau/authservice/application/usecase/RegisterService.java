@@ -1,7 +1,7 @@
 package com.manthau.authservice.application.usecase;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.manthau.authservice.application.dto.AuthResult;
 import com.manthau.authservice.application.dto.RegisterCommand;
 import com.manthau.authservice.application.exception.ApplicationException;
@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.Map;
 
@@ -43,14 +44,15 @@ public class RegisterService implements RegisterUseCase {
             throw ApplicationException.conflict("Email already in use");
         }
 
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         User user = User.builder()
                 .username(username)
                 .email(email)
                 .passwordHash(passwordHashPort.hash(cmd.rawPassword()))
                 .provider(AuthProvider.LOCAL)
                 .verified(false)
-                .createdAt(LocalDateTime.now())
-                .updatedAt(LocalDateTime.now())
+                .createdAt(now)
+                .updatedAt(now)
                 .build();
 
         user = userPort.save(user);
@@ -60,10 +62,10 @@ public class RegisterService implements RegisterUseCase {
         String verifyToken = emailVerificationPort.createToken(user.getId());
         emailVerificationPort.sendVerificationEmail(user.getEmail(), verifyToken);
 
-        String accessToken = accessTokenPort.generate(user);
-        String refreshToken = refreshTokenPort.issue(user.getId());
+        var refreshToken = refreshTokenPort.issue(user.getId());
+        String accessToken = accessTokenPort.generate(user, refreshToken.sessionId());
 
-        return new AuthResult(accessToken, refreshToken, accessTokenPort.expiresInSeconds());
+        return new AuthResult(accessToken, refreshToken.rawToken(), accessTokenPort.expiresInSeconds());
     }
 
     private void publishRegisteredEvent(User user, String displayName) {
@@ -79,9 +81,9 @@ public class RegisterService implements RegisterUseCase {
                     .aggregateId(user.getId())
                     .eventType("user.registered")
                     .payload(payload)
-                    .createdAt(LocalDateTime.now())
+                    .createdAt(LocalDateTime.now(ZoneOffset.UTC))
                     .build());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize outbox payload", e);
         }
     }

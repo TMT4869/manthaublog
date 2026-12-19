@@ -3,8 +3,8 @@ services:
     image: postgres:16
     environment:
       POSTGRES_DB: devblog
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in root .env.local (docker compose --env-file .env.local ...)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in root .env.local (docker compose --env-file .env.local ...)}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql
@@ -32,8 +32,8 @@ services:
   rabbitmq:
     image: rabbitmq:3-management
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in root .env.local (docker compose --env-file .env.local ...)}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in root .env.local (docker compose --env-file .env.local ...)}
     ports:
       - "5672:5672"
       - "15672:15672"  # Management UI: http://localhost:15672
@@ -43,6 +43,28 @@ services:
       timeout: 10s
       retries: 10
     restart: unless-stopped
+
+  # Declares every required exchange, queue, binding and DLQ before any publisher starts, even if
+  # the consumer that owns a queue is down. Safe to run again: the import only adds what is missing.
+  rabbitmq-init:
+    image: rabbitmq:3-management
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        for i in $$(seq 1 30); do
+          if rabbitmqadmin -H rabbitmq -u "$$RABBITMQ_USER" -p "$$RABBITMQ_PASS" import /definitions.json; then exit 0; fi
+          sleep 2
+        done
+        exit 1
+    environment:
+      RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in root .env.local (docker compose --env-file .env.local ...)}
+      RABBITMQ_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in root .env.local (docker compose --env-file .env.local ...)}
+    volumes:
+      - ./ops/rabbitmq/definitions.json:/definitions.json:ro
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: "no"
 
   mongo:
     image: mongo:7
@@ -58,7 +80,7 @@ services:
     restart: unless-stopped
 
   elasticsearch:
-    image: elasticsearch:8.11.0
+    image: elasticsearch:9.4.2  # must match the elasticsearch-java client major (9.x) from Spring Boot 4.1
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
@@ -72,27 +94,68 @@ services:
       retries: 10
     restart: unless-stopped
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-    ports:
-      - "9000:9000"
-      - "9001:9001"  # Web UI: http://localhost:9001
+  rustfs-permissions:
+    image: alpine:3.21
+    user: "0:0"
     volumes:
-      - minio_data:/data
+      - rustfs_data:/data
+      - rustfs_logs:/logs
+    command: ["sh", "-ec", "chown 10001:10001 /data /logs"]
+    restart: "no"
+
+  rustfs:
+    image: rustfs/rustfs:1.0.4
+    depends_on:
+      rustfs-permissions:
+        condition: service_completed_successfully
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in root .env.local (docker compose --env-file .env.local ...)}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in root .env.local (docker compose --env-file .env.local ...)}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: http://localhost:${RUSTFS_CONSOLE_PORT:-9001}
+      RUSTFS_OBS_LOG_DIRECTORY: /logs
+    ports:
+      - "127.0.0.1:${RUSTFS_API_PORT:-9000}:9000"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - rustfs_data:/data
+      - rustfs_logs:/logs
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 40s
     restart: unless-stopped
 
+  storage-init:
+    image: manthaublog-media-service:local
+    build:
+      context: ./media-service
+      dockerfile: Dockerfile.dev
+    entrypoint: ["/app/storage-admin"]
+    command: ["init"]
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:-media}
+      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in root .env.local (docker compose --env-file .env.local ...)}
+      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in root .env.local (docker compose --env-file .env.local ...)}
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    restart: "no"
+
   api-gateway:
-    build: ./api-gateway
-    env_file: ./api-gateway/.env
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile.dev
+    env_file: ./api-gateway/.env.local
     ports:
       - "8080:8080"
     depends_on:
@@ -115,8 +178,12 @@ services:
     restart: unless-stopped
 
   auth-service:
-    build: ./auth-service
-    env_file: ./auth-service/.env
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile.dev
+    env_file: ./auth-service/.env.local
+    environment:
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
     ports:
       - "8081:8081"
     depends_on:
@@ -126,21 +193,39 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   user-service:
-    build: ./user-service
-    env_file: ./user-service/.env
+    build:
+      context: ./user-service
+      dockerfile: Dockerfile.dev
+    env_file: ./user-service/.env.local
+    environment:
+      POST_SERVICE_URL: http://post-service:8083
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
     ports:
       - "8082:8082"
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   post-service:
-    build: ./post-service
-    env_file: ./post-service/.env
+    build:
+      context: ./post-service
+      dockerfile: Dockerfile.dev
+    env_file: ./post-service/.env.local
+    environment:
+      USER_SERVICE_URL: http://user-service:8082
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
     ports:
       - "8083:8083"
     depends_on:
@@ -150,11 +235,18 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   comment-service:
-    build: ./comment-service
-    env_file: ./comment-service/.env
+    build:
+      context: ./comment-service
+      dockerfile: Dockerfile.dev
+    env_file: ./comment-service/.env.local
+    environment:
+      POST_SERVICE_URL: http://post-service:8083
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
     ports:
       - "8084:8084"
     depends_on:
@@ -164,11 +256,17 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   search-service:
-    build: ./search-service
-    env_file: ./search-service/.env
+    build:
+      context: ./search-service
+      dockerfile: Dockerfile.dev
+    env_file: ./search-service/.env.local
+    environment:
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
     ports:
       - "8085:8085"
     depends_on:
@@ -178,13 +276,17 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
       user-service:
         condition: service_started
     restart: unless-stopped
 
   notification-service:
-    build: ./notification-service
-    env_file: ./notification-service/.env
+    build:
+      context: ./notification-service
+      dockerfile: Dockerfile.dev
+    env_file: ./notification-service/.env.local
     ports:
       - "8086:8086"
     depends_on:
@@ -194,11 +296,15 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   analytics-service:
-    build: ./analytics-service
-    env_file: ./analytics-service/.env
+    build:
+      context: ./analytics-service
+      dockerfile: Dockerfile.dev
+    env_file: ./analytics-service/.env.local
     ports:
       - "8087:8087"
     depends_on:
@@ -208,21 +314,30 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   media-service:
-    build: ./media-service
-    env_file: ./media-service/.env
+    image: manthaublog-media-service:local
+    build:
+      context: ./media-service
+      dockerfile: Dockerfile.dev
+    env_file: ./media-service/.env.local
     ports:
       - "8088:8088"
     depends_on:
       rabbitmq:
         condition: service_healthy
-      minio:
-        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
 volumes:
   pgdata:
   mongodata:
   minio_data:
+  rustfs_data:
+  rustfs_logs:

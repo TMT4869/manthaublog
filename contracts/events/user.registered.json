@@ -1,0 +1,10 @@
+{
+  "eventId": "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "eventType": "user.registered",
+  "occurredAt": "2026-12-17T08:00:00Z",
+  "traceId": "6f1c1f0a-6f0e-4b53-9a53-0d4f6c1b7a11",
+  "userId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "username": "alice",
+  "email": "alice@example.com",
+  "displayName": "Alice"
+}

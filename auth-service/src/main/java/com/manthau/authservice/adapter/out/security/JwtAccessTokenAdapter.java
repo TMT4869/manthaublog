@@ -12,17 +12,21 @@ import org.springframework.stereotype.Component;
 
 import java.util.Date;
 import java.util.Optional;
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class JwtAccessTokenAdapter implements AccessTokenPort {
 
+    /** Claim carrying the session (refresh token family) id; used by logout to end only this session. */
+    public static final String SESSION_ID_CLAIM = "sid";
+
     private final AppProperties appProperties;
     private final JwtKeyProvider jwtKeyProvider;
 
     @Override
-    public String generate(User user) {
+    public String generate(User user, UUID sessionId) {
         long now = System.currentTimeMillis();
         long expMs = appProperties.getJwt().getAccessTokenExpiration();
         return Jwts.builder()
@@ -32,6 +36,7 @@ public class JwtAccessTokenAdapter implements AccessTokenPort {
                 .subject(user.getId().toString())
                 .claim("role", user.getRole().name())
                 .claim("email", user.getEmail())
+                .claim(SESSION_ID_CLAIM, sessionId.toString())
                 .issuedAt(new Date(now))
                 .expiration(new Date(now + expMs))
                 .signWith(jwtKeyProvider.privateKey(), Jwts.SIG.RS256)
