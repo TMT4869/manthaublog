@@ -124,4 +124,21 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
             """)
     int submitIfAllowed(@Param("id") UUID id, @Param("authorId") UUID authorId,
                         @Param("from") java.util.Collection<PostStatus> from, @Param("now") Instant now);
+
+    /** Another post whose content is the same ignoring case and whitespace (see V4 migration). */
+    interface DuplicatePost {
+        UUID getId();
+        String getTitle();
+        String getSlug();
+        String getStatus();
+    }
+
+    @Query(value = """
+            SELECT o.id, o.title, o.slug, o.status
+            FROM posts p JOIN posts o ON o.content_fingerprint = p.content_fingerprint AND o.id <> p.id
+            WHERE p.id = :id
+            ORDER BY o.created_at
+            LIMIT :limit
+            """, nativeQuery = true)
+    java.util.List<DuplicatePost> findSameContent(@Param("id") UUID id, @Param("limit") int limit);
 }

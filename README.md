@@ -70,7 +70,7 @@ Then set service-specific secrets (OAuth2 client credentials, SMTP credentials, 
 Set `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `media-service/.env.local` to the same
 credentials as RustFS. Keep `S3_BUCKET` consistent in both env files. The internal
 endpoint is `http://rustfs:9000`; `MEDIA_PUBLIC_BASE_URL=http://localhost:9000/media`
-includes the bucket and is the browser-facing URL. Runtime credentials are explicit;
+includes the bucket and is the browser-facing URL. Uploaded media live in the `rustfs_data` volume; to keep them on another disk, set `RUSTFS_DATA_DIR` (see the [runbook](ops/storage/README.md#moving-rustfs-data-to-another-disk)). Runtime credentials are explicit;
 there is no fallback to a local AWS profile. Local Compose uses the same credentials
 for bootstrap and runtime; separate least-privilege credentials are needed before
 exposing this setup beyond a local machine.
