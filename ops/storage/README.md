@@ -165,3 +165,30 @@ It checks initialization, public policy, SDK operations and a synthetic migratio
 Real-data acceptance still requires the maintenance-window steps above, restart
 checks and RabbitMQ recovery. Single-node/single-drive is not fault tolerant;
 moving to multi-drive later requires a new deployment and another S3 migration.
+
+## Moving RustFS data to another disk
+
+RustFS keeps objects in the Docker volume `rustfs_data` unless `RUSTFS_DATA_DIR`
+is set in root `.env.local`. Media URLs do not contain the storage path, so posts
+and the database need no change. Uploads and images are unavailable from step 2
+until step 5.
+
+1. Mount the new disk permanently (`/etc/fstab`) and create a dedicated, empty
+   folder, for example `sudo mkdir -p /mnt/media/rustfs`. Do not point it at a
+   shared folder: the mount uses `:Z`, which relabels it for SELinux.
+2. Stop writers: `docker compose --env-file .env.local stop media-service rustfs`.
+3. Copy the data, keeping ownership (RustFS runs as `10001`). Find the volume
+   name with `docker volume ls`; it is prefixed by the Compose project:
+
+   ```bash
+   docker run --rm -v manthaublog_rustfs_data:/from -v /mnt/media/rustfs:/to:Z \
+     alpine:3.21 cp -a /from/. /to/
+   ```
+
+4. Add `RUSTFS_DATA_DIR=/mnt/media/rustfs` to root `.env.local`.
+5. `docker compose --env-file .env.local up -d`, then open a few existing images
+   and upload a new one.
+6. Keep the old volume until you are sure, then `docker volume rm manthaublog_rustfs_data`.
+
+Rollback: remove `RUSTFS_DATA_DIR` and start again; the old volume is untouched.
+Podman works the same way (`podman compose`, `podman volume ls`).

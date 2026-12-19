@@ -56,6 +56,11 @@ spring:
           max-interval: 10s
 
 app:
+  review:
+    # Automated review checks (GET /api/admin/posts/{id}/checks)
+    min-words: ${REVIEW_MIN_WORDS:300}
+    # Hosts (and their subdomains) not counted as external links, comma separated
+    internal-hosts: ${REVIEW_INTERNAL_HOSTS:localhost}
   jwt:
     jwks-uri: ${JWT_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
     expiration-ms: 86400000
