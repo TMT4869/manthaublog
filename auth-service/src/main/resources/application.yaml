@@ -1,6 +1,6 @@
 spring:
   config:
-    import: optional:file:.env[.properties]
+    import: optional:file:.env.local[.properties]
   application:
     name: auth-service
   datasource:
@@ -31,6 +31,10 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    # Outbox publisher waits for broker confirms and detects unroutable messages.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    connection-timeout: ${RABBITMQ_CONNECTION_TIMEOUT:3s}
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
@@ -57,7 +61,22 @@ spring:
 server:
   port: 8081
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+logging:
+  pattern:
+    # Local console; containers log JSON (LOGGING_STRUCTURED_FORMAT_CONSOLE), which includes both fields.
+    correlation: "[%X{traceId:-}] [%X{eventId:-}] "
+
 app:
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
+    batch-size: 100
+    confirm-timeout-ms: 5000
   jwt:
     # Optional PKCS#8 RSA private key. If empty, a key pair is generated at startup.
     private-key: ${JWT_PRIVATE_KEY:}

@@ -1,6 +1,7 @@
 package com.manthau.userservice.feature.profile;
 
 import com.manthau.userservice.feature.follow.FollowRepository;
+import com.manthau.userservice.feature.postscount.PostsCountService;
 import com.manthau.userservice.shared.cache.CacheService;
 import com.manthau.userservice.shared.exception.DisplayNameAlreadyExistsException;
 import com.manthau.userservice.shared.exception.UserNotFoundException;
@@ -22,6 +23,7 @@ public class UserService {
     private final CacheService cacheService;
     private final FollowRepository followRepository;
     private final NameTagGenerator nameTagGenerator;
+    private final PostsCountService postsCount;
 
     private static final int MAX_NAME_TAG_GENERATION_ATTEMPTS = 20;
 
@@ -165,6 +167,7 @@ public class UserService {
                 .displayName(normalizedDisplayName)
                 .nameTag(nameTag)
                 .status(UserStatus.ACTIVE)
+                .postsCount(postsCount.publishedPosts(userId))
                 .build();
         userProfileRepository.save(profile);
         log.info("Created profile for user: {}", username);

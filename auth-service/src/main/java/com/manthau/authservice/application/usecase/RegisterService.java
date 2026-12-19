@@ -1,7 +1,7 @@
 package com.manthau.authservice.application.usecase;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.manthau.authservice.application.dto.AuthResult;
 import com.manthau.authservice.application.dto.RegisterCommand;
 import com.manthau.authservice.application.exception.ApplicationException;
@@ -62,10 +62,10 @@ public class RegisterService implements RegisterUseCase {
         String verifyToken = emailVerificationPort.createToken(user.getId());
         emailVerificationPort.sendVerificationEmail(user.getEmail(), verifyToken);
 
-        String accessToken = accessTokenPort.generate(user);
-        String refreshToken = refreshTokenPort.issue(user.getId());
+        var refreshToken = refreshTokenPort.issue(user.getId());
+        String accessToken = accessTokenPort.generate(user, refreshToken.sessionId());
 
-        return new AuthResult(accessToken, refreshToken, accessTokenPort.expiresInSeconds());
+        return new AuthResult(accessToken, refreshToken.rawToken(), accessTokenPort.expiresInSeconds());
     }
 
     private void publishRegisteredEvent(User user, String displayName) {
@@ -83,7 +83,7 @@ public class RegisterService implements RegisterUseCase {
                     .payload(payload)
                     .createdAt(LocalDateTime.now(ZoneOffset.UTC))
                     .build());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Failed to serialize outbox payload", e);
         }
     }

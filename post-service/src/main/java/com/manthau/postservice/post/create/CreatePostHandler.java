@@ -38,7 +38,7 @@ public class CreatePostHandler {
         String slug = generateUniqueSlug(req.title());
         String html = markdownRenderer.render(req.content());
         List<Map<String, Object>> toc = tocBuilder.build(html);
-        String lang = languageDetectionService.detect(req.content());
+        String lang = req.language() != null ? req.language() : languageDetectionService.detect(req.content());
         int readingTime = ReadingTimeUtils.estimate(req.content());
         Category category = findCategory(req.categorySlug());
 

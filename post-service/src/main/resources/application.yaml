@@ -3,7 +3,7 @@ server:
 
 spring:
   config:
-    import: optional:file:.env[.properties]
+    import: optional:file:.env.local[.properties]
   application:
     name: post-service
 
@@ -40,11 +40,34 @@ spring:
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASS:guest}
     virtual-host: /
+    connection-timeout: ${RABBITMQ_CONNECTION_TIMEOUT:3s}
+    # Outbox publisher waits for broker confirms and detects unroutable messages.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        # Bounded retry, then reject without requeue -> dead-letter (dlx.exchange -> dlq.messages)
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: ${RABBITMQ_LISTENER_MAX_ATTEMPTS:5}
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 10s
 
 app:
   jwt:
     jwks-uri: ${JWT_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
     expiration-ms: 86400000
+
+  user-service:
+    url: ${USER_SERVICE_URL:http://localhost:8082}
+    connect-timeout: 1s
+    read-timeout: 3s
+
+  moderation:
+    # Set to true once every admin client sends the reviewed version (docs/14-event-contract.md).
+    require-version: ${MODERATION_REQUIRE_VERSION:false}
 
   cache:
     post-ttl-minutes: 10
@@ -54,7 +77,27 @@ app:
     view-dedup-ttl-minutes: 30
     idempotency-ttl-hours: 24
 
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
+    batch-size: 100
+    confirm-timeout-ms: 5000
+
+  view-tracking:
+    # Upper bound for the async tracking work (Redis dedupe + publish); the reader never waits for it.
+    timeout-ms: ${VIEW_TRACKING_TIMEOUT_MS:1500}
+    pool-size: 4
+    queue-capacity: 1000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
 logging:
+  pattern:
+    # Local console; containers log JSON (LOGGING_STRUCTURED_FORMAT_CONSOLE), which includes both fields.
+    correlation: "[%X{traceId:-}] [%X{eventId:-}] "
   level:
     "[com.manthau.postservice]": DEBUG
     "[org.springframework.amqp]": WARN

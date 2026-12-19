@@ -4,6 +4,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import org.springframework.web.client.HttpClientErrorException;
+
+import java.util.Optional;
 import java.util.UUID;
 
 @Component
@@ -17,10 +20,18 @@ public class PostIndexClient {
                 .build();
     }
 
-    public InternalPostDto fetchPost(UUID postId) {
-        return restClient.get()
-                .uri("/api/internal/posts/{id}", postId)
-                .retrieve()
-                .body(InternalPostDto.class);
+    /**
+     * @return the post if it is currently published, empty if post-service answers 404
+     *         (missing or not published). Any other failure throws so the event is retried.
+     */
+    public Optional<InternalPostDto> fetchPublishedPost(UUID postId) {
+        try {
+            return Optional.ofNullable(restClient.get()
+                    .uri("/api/internal/posts/{id}", postId)
+                    .retrieve()
+                    .body(InternalPostDto.class));
+        } catch (HttpClientErrorException.NotFound e) {
+            return Optional.empty();
+        }
     }
 }

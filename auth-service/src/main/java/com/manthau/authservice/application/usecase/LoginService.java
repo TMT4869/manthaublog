@@ -43,10 +43,10 @@ public class LoginService implements LoginUseCase {
             throw ApplicationException.unauthorized("Email not verified");
         }
 
-        String accessToken = accessTokenPort.generate(user);
-        String refreshToken = refreshTokenPort.issue(user.getId());
+        var refreshToken = refreshTokenPort.issue(user.getId());
+        String accessToken = accessTokenPort.generate(user, refreshToken.sessionId());
 
-        return new AuthResult(accessToken, refreshToken, accessTokenPort.expiresInSeconds());
+        return new AuthResult(accessToken, refreshToken.rawToken(), accessTokenPort.expiresInSeconds());
     }
 
     private Optional<User> findByIdentifier(String identifier) {

@@ -10,6 +10,7 @@ import java.util.UUID;
 
 public record PostSummaryDto(
         UUID id,
+        long version,
         UUID authorId,
         String title,
         String slug,
@@ -29,7 +30,7 @@ public record PostSummaryDto(
                 .sorted()
                 .toList();
         return new PostSummaryDto(
-                post.getId(), post.getAuthorId(), post.getTitle(), post.getSlug(),
+                post.getId(), post.getVersion(), post.getAuthorId(), post.getTitle(), post.getSlug(),
                 post.getExcerpt(), post.getCoverImageUrl(), post.getLanguage(),
                 post.getStatus(), post.getReadingTimeMinutes(), post.getViewCount(),
                 CategorySummaryDto.from(post.getCategory()), tags, post.getPublishedAt()

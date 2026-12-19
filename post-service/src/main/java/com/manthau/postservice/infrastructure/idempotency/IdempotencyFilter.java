@@ -1,6 +1,6 @@
 package com.manthau.postservice.infrastructure.idempotency;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.manthau.postservice.shared.security.UserPrincipal;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;

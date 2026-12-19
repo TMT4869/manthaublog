@@ -45,33 +45,58 @@ func New(pool *pgxpool.Pool) *Analytics {
 	return &Analytics{pool: pool}
 }
 
-func (a *Analytics) BatchUpsertStats(ctx context.Context, rows []StatRow) error {
-	query := `
-		INSERT INTO post_stats_daily (post_id, date, views)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (post_id, date)
-		DO UPDATE SET views = post_stats_daily.views + EXCLUDED.views
-	`
+// ApplyBatch writes one sealed analytics batch in a single transaction and
+// records batchID in applied_batches. If batchID was already applied it changes
+// nothing and returns applied=false, which makes retries after a crash (before
+// or after commit) safe. Concurrent callers with the same batchID serialize on
+// the applied_batches primary key; only one applies it.
+func (a *Analytics) ApplyBatch(ctx context.Context, batchID string, rows []StatRow, details []ViewDetail) (applied bool, err error) {
+	tx, err := a.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var total int64
+	for _, r := range rows {
+		total += r.Views
+	}
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO applied_batches (batch_id, total_views, stat_rows, detail_rows)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (batch_id) DO NOTHING
+	`, batchID, total, len(rows), len(details))
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+
 	batch := &pgx.Batch{}
 	for _, row := range rows {
-		batch.Queue(query, row.PostID, row.Date, row.Views)
+		batch.Queue(`
+			INSERT INTO post_stats_daily (post_id, date, views)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (post_id, date)
+			DO UPDATE SET views = post_stats_daily.views + EXCLUDED.views
+		`, row.PostID, row.Date, row.Views)
 	}
-	return a.pool.SendBatch(ctx, batch).Close()
-}
-
-func (a *Analytics) BatchInsertViews(ctx context.Context, details []ViewDetail) error {
-	if len(details) == 0 {
-		return nil
-	}
-	query := `
-		INSERT INTO post_views (post_id, viewer_id, ip_hash, read_time_seconds, referrer, viewed_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`
-	batch := &pgx.Batch{}
 	for _, d := range details {
-		batch.Queue(query, d.PostID, d.ViewerID, d.IPHash, d.ReadTimeSeconds, d.Referrer, d.ViewedAt)
+		batch.Queue(`
+			INSERT INTO post_views (post_id, viewer_id, ip_hash, read_time_seconds, referrer, viewed_at)
+			VALUES ($1, $2, $3, $4, $5, $6)
+		`, d.PostID, d.ViewerID, d.IPHash, d.ReadTimeSeconds, d.Referrer, d.ViewedAt)
 	}
-	return a.pool.SendBatch(ctx, batch).Close()
+	if batch.Len() > 0 {
+		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (a *Analytics) GetTotalViews(ctx context.Context, postID string) (int64, error) {

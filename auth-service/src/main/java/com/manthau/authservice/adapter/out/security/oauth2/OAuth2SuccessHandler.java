@@ -28,8 +28,9 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
         OAuth2UserPrincipal principal = (OAuth2UserPrincipal) authentication.getPrincipal();
         var user = principal.getUser();
 
-        String accessToken = accessTokenPort.generate(user);
-        String refreshToken = refreshTokenPort.issue(user.getId());
+        var issued = refreshTokenPort.issue(user.getId());
+        String accessToken = accessTokenPort.generate(user, issued.sessionId());
+        String refreshToken = issued.rawToken();
 
         String redirectUri = UriComponentsBuilder
                 .fromUriString(appProperties.getOauth2().getRedirectUri())

@@ -4,6 +4,7 @@ import (
 	"media-service/config"
 	"media-service/consumer"
 	"media-service/handler"
+	"media-service/mq"
 	"media-service/processor"
 	"media-service/publisher"
 	"media-service/router"
@@ -17,17 +18,14 @@ func main() {
 	logger, _ := zap.NewProduction()
 	defer func() { _ = logger.Sync() }()
 
-	cfg := config.Load()
-
-	store, err := storage.NewMinio(
-		cfg.MinioEndpoint,
-		cfg.MinioAccessKey,
-		cfg.MinioSecretKey,
-		cfg.MinioBucket,
-		cfg.MinioUseSSL,
-	)
+	cfg, err := config.Load()
 	if err != nil {
-		logger.Fatal("minio connect failed", zap.Error(err))
+		logger.Fatal("invalid configuration", zap.Error(err))
+	}
+
+	store, err := storage.NewS3(cfg.S3)
+	if err != nil {
+		logger.Fatal("S3 storage initialization failed", zap.Error(err))
 	}
 
 	conn, err := amqp.Dial(cfg.RabbitMQURL)
@@ -40,17 +38,14 @@ func main() {
 			logger.Error("RabbitMQ close failed", zap.Error(err))
 		}
 	}(conn)
-
-	pubCh, err := conn.Channel()
-	if err != nil {
-		logger.Fatal("RabbitMQ publisher channel failed", zap.Error(err))
-	}
-	defer func(pubCh *amqp.Channel) {
-		err := pubCh.Close()
-		if err != nil {
-			logger.Error("RabbitMQ publisher channel close failed", zap.Error(err))
+	// No in-process reconnect: on broker connection loss exit, so the container restarts
+	// (restart: unless-stopped), re-declares its topology and re-subscribes. Unacked
+	// messages stay in their queues and are redelivered.
+	go func() {
+		if amqpErr := <-conn.NotifyClose(make(chan *amqp.Error, 1)); amqpErr != nil {
+			logger.Fatal("RabbitMQ connection lost, exiting for restart", zap.Error(amqpErr))
 		}
-	}(pubCh)
+	}()
 
 	consCh, err := conn.Channel()
 	if err != nil {
@@ -64,9 +59,9 @@ func main() {
 	}(consCh)
 
 	proc := processor.New(store)
-	pub := publisher.New(pubCh)
-	cons := consumer.New(consCh, proc, logger)
-	h := handler.New(store, pub, logger)
+	confirmed := mq.NewConfirmed(conn)
+	cons := consumer.New(consCh, confirmed, proc, logger)
+	h := handler.New(store, publisher.New(confirmed), logger)
 
 	go cons.ConsumeMediaProcess()
 

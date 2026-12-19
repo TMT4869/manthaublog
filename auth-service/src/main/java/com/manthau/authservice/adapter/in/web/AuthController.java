@@ -4,6 +4,7 @@ import com.manthau.authservice.adapter.in.web.dto.*;
 import com.manthau.authservice.application.dto.RegisterCommand;
 import com.manthau.authservice.application.dto.LoginCommand;
 import com.manthau.authservice.application.port.in.*;
+import com.manthau.authservice.infrastructure.filter.JwtAuthenticationFilter;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -44,8 +45,10 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    ResponseEntity<MessageResponse> logout(@AuthenticationPrincipal String userId) {
-        logoutUseCase.logout(UUID.fromString(userId));
+    ResponseEntity<MessageResponse> logout(
+            @AuthenticationPrincipal String userId,
+            @RequestAttribute(name = JwtAuthenticationFilter.SESSION_ID_ATTRIBUTE, required = false) String sessionId) {
+        logoutUseCase.logout(UUID.fromString(userId), parseSessionId(sessionId));
         return ResponseEntity.ok(MessageResponse.of("Logged out successfully"));
     }
 
@@ -53,5 +56,14 @@ public class AuthController {
     ResponseEntity<MessageResponse> verifyEmail(@RequestParam String token) {
         verifyEmailUseCase.verify(token);
         return ResponseEntity.ok(MessageResponse.of("Email verified successfully"));
+    }
+
+    private static UUID parseSessionId(String sessionId) {
+        if (sessionId == null) return null;
+        try {
+            return UUID.fromString(sessionId);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 }

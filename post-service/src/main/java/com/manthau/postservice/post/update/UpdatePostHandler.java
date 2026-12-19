@@ -6,6 +6,7 @@ import com.manthau.postservice.infrastructure.language.LanguageDetectionService;
 import com.manthau.postservice.infrastructure.markdown.MarkdownRenderer;
 import com.manthau.postservice.infrastructure.toc.TocBuilder;
 import com.manthau.postservice.post.domain.Post;
+import com.manthau.postservice.post.domain.PostCacheEvictor;
 import com.manthau.postservice.post.domain.PostRepository;
 import com.manthau.postservice.post.domain.PostStatus;
 import com.manthau.postservice.post.get.PostDetailDto;
@@ -19,15 +20,17 @@ import com.manthau.postservice.tag.domain.PostTagId;
 import com.manthau.postservice.tag.domain.Tag;
 import com.manthau.postservice.tag.domain.TagRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.*;
 
 @Service
 @RequiredArgsConstructor
 public class UpdatePostHandler {
+
+    private static final Set<PostStatus> EDITABLE = Set.of(PostStatus.draft, PostStatus.rejected);
 
     private final PostRepository postRepository;
     private final CategoryRepository categoryRepository;
@@ -35,7 +38,7 @@ public class UpdatePostHandler {
     private final MarkdownRenderer markdownRenderer;
     private final TocBuilder tocBuilder;
     private final LanguageDetectionService languageDetectionService;
-    private final RedisTemplate<String, Object> redisTemplate;
+    private final PostCacheEvictor cache;
 
     @Transactional
     public PostDetailDto handle(UUID postId, UpdatePostRequest req, UserPrincipal user) {
@@ -45,13 +48,14 @@ public class UpdatePostHandler {
         if (!post.getAuthorId().equals(user.userId())) {
             throw new ForbiddenException("Not the post owner");
         }
-        if (post.getStatus() == PostStatus.published || post.getStatus() == PostStatus.archived) {
-            throw new BadRequestException("Cannot edit published or archived post");
+        // pending_review is locked too: admins must decide on exactly the content they read.
+        if (!EDITABLE.contains(post.getStatus())) {
+            throw new BadRequestException("Cannot edit post with status: " + post.getStatus());
         }
 
         String html = markdownRenderer.render(req.content());
         List<Map<String, Object>> toc = tocBuilder.build(html);
-        String lang = languageDetectionService.detect(req.content());
+        String lang = req.language() != null ? req.language() : languageDetectionService.detect(req.content());
         int readingTime = ReadingTimeUtils.estimate(req.content());
         Category category = findCategory(req.categorySlug());
 
@@ -64,12 +68,15 @@ public class UpdatePostHandler {
         post.setLanguage(lang);
         post.setToc(toc);
         post.setReadingTimeMinutes((short) readingTime);
+        // Always dirty the row, so even a tags-only edit is checked against and bumps the version.
+        post.setUpdatedAt(Instant.now());
 
         post.getPostTags().clear();
         attachTags(post, req.tagSlugs());
 
-        Post saved = postRepository.save(post);
-        redisTemplate.delete("post:" + postId);
+        // UPDATE ... WHERE version = <read>: a submit that committed in between makes this fail (409).
+        Post saved = postRepository.saveAndFlush(post);
+        cache.evictAfterCommit(postId);
         return PostDetailDto.from(saved);
     }
 

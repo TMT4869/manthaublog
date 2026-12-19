@@ -1,20 +1,22 @@
-FROM golang:1.26-alpine AS builder
+# syntax=docker/dockerfile:1.7
+# Production image: static binary on distroless (no shell), non-root.
+# Local/e2e builds use Dockerfile.dev.
+ARG GO_IMAGE=golang:1.27.5-alpine3.25
+ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot
 
-WORKDIR /app
-
+FROM ${GO_IMAGE} AS build
+WORKDIR /src
+ENV CGO_ENABLED=0 GOOS=linux
 COPY go.mod go.sum ./
-RUN go mod download
-
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o api-gateway .
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/api-gateway .
 
-FROM alpine:3.21
-
-RUN apk --no-cache add ca-certificates tzdata
-
+FROM ${RUNTIME_IMAGE}
 WORKDIR /app
-COPY --from=builder /app/api-gateway .
-
+COPY --from=build /out/ /app/
+USER nonroot:nonroot
 EXPOSE 8080
-
-CMD ["./api-gateway"]
+ENTRYPOINT ["/app/api-gateway"]

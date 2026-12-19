@@ -11,6 +11,9 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RabbitMQConfig {
 
+    public static final String DLX_NAME = "dlx.exchange";
+    public static final String DLQ_NAME = "dlq.messages";
+
     // Exchanges (published by post-service)
     public static final String POST_APPROVED_EXCHANGE = "post.approved";
     public static final String POST_REJECTED_EXCHANGE = "post.rejected";
@@ -79,6 +82,23 @@ public class RabbitMQConfig {
     @Bean
     Binding postArchivedBinding(Queue postArchivedQueue, TopicExchange postArchivedExchange) {
         return BindingBuilder.bind(postArchivedQueue).to(postArchivedExchange).with("#");
+    }
+
+    // Dead-letter target for messages rejected after listener retries are exhausted.
+    // Declared identically by every Java consumer so it exists whichever starts first.
+    @Bean
+    FanoutExchange deadLetterExchange() {
+        return new FanoutExchange(DLX_NAME);
+    }
+
+    @Bean
+    Queue deadLetterQueue() {
+        return QueueBuilder.durable(DLQ_NAME).build();
+    }
+
+    @Bean
+    Binding deadLetterBinding(Queue deadLetterQueue, FanoutExchange deadLetterExchange) {
+        return BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange);
     }
 
     // --- Infrastructure ---

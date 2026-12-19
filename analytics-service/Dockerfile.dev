@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1.7
+# Local/e2e image: fast rebuilds, keeps a shell for debugging.
+FROM golang:1.27-alpine3.25 AS build
+WORKDIR /src
+ENV CGO_ENABLED=0 GOOS=linux
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/analytics-service .
+
+FROM alpine:3.25
+RUN apk --no-cache add ca-certificates tzdata
+WORKDIR /app
+COPY --from=build /out/ /app/
+EXPOSE 8087
+ENTRYPOINT ["/app/analytics-service"]

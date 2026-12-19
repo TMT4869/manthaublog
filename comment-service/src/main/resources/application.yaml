@@ -3,7 +3,7 @@ server:
 
 spring:
   config:
-    import: optional:file:.env[.properties]
+    import: optional:file:.env.local[.properties]
   application:
     name: comment-service
 
@@ -40,12 +40,33 @@ spring:
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASS:guest}
     virtual-host: /
+    # Outbox publisher waits for broker confirms and detects unroutable messages.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    connection-timeout: ${RABBITMQ_CONNECTION_TIMEOUT:3s}
 
 app:
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
+    batch-size: 100
+    confirm-timeout-ms: 5000
+  post-service:
+    url: ${POST_SERVICE_URL:http://localhost:8083}
+    connect-timeout: 1s
+    read-timeout: 3s
   jwt:
     jwks-uri: ${JWT_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
 logging:
+  pattern:
+    # Local console; containers log JSON (LOGGING_STRUCTURED_FORMAT_CONSOLE), which includes both fields.
+    correlation: "[%X{traceId:-}] [%X{eventId:-}] "
   level:
     "[com.manthau.commentservice]": DEBUG
     "[org.springframework.amqp]": WARN

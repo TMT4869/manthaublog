@@ -3,12 +3,14 @@ package com.manthau.userservice.feature.profile;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
+@DynamicUpdate // write only changed columns: a profile edit must not restore stale counters
 @Table(
         name = "user_profiles",
         uniqueConstraints = @UniqueConstraint(

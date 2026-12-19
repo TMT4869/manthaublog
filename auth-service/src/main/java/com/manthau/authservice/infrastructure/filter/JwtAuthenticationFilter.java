@@ -21,6 +21,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    /** Request attribute holding the access token's session id ({@code sid} claim), when present. */
+    public static final String SESSION_ID_ATTRIBUTE = "auth.sessionId";
+
     private final JwtAccessTokenAdapter jwtAdapter;
 
     @Override
@@ -37,6 +40,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             );
             auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
             SecurityContextHolder.getContext().setAuthentication(auth);
+
+            String sessionId = claims.get(JwtAccessTokenAdapter.SESSION_ID_CLAIM, String.class);
+            if (StringUtils.hasText(sessionId)) {
+                request.setAttribute(SESSION_ID_ATTRIBUTE, sessionId);
+            }
         });
 
         chain.doFilter(request, response);

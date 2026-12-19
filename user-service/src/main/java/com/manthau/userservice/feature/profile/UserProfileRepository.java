@@ -33,12 +33,4 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
     @Modifying
     @Query("UPDATE UserProfile u SET u.followingCount = u.followingCount - 1 WHERE u.id = :userId AND u.followingCount > 0")
     void decrementFollowingCount(@Param("userId") UUID userId);
-
-    @Modifying
-    @Query("UPDATE UserProfile u SET u.postsCount = u.postsCount + 1 WHERE u.id = :userId")
-    void incrementPostsCount(@Param("userId") UUID userId);
-
-    @Modifying
-    @Query("UPDATE UserProfile u SET u.postsCount = u.postsCount - 1 WHERE u.id = :userId AND u.postsCount > 0")
-    void decrementPostsCount(@Param("userId") UUID userId);
 }

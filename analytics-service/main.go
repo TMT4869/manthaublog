@@ -9,6 +9,12 @@ import (
 	"analytics-service/publisher"
 	"analytics-service/scheduler"
 	"context"
+	"errors"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -68,13 +74,17 @@ func main() {
 	}(ch)
 
 	viewBuf := buffer.NewViewBuffer(rdb)
-	detailBuf := buffer.NewDetailBuffer()
+	detailBuf := buffer.NewDetailBuffer(rdb)
+	batches := buffer.NewBatches(rdb)
 
-	pub := publisher.New(ch)
+	pub, err := publisher.New(conn)
+	if err != nil {
+		logger.Fatal("RabbitMQ topology declare failed", zap.Error(err))
+	}
 	c := consumer.New(ch, viewBuf, detailBuf, logger)
 	go c.ConsumePostViewTracked()
 
-	s := scheduler.New(viewBuf, detailBuf, store, pub, logger)
+	s := scheduler.New(batches, detailBuf, store, pub, logger)
 	s.Start()
 
 	hdl := handler.New(store, logger)
@@ -88,8 +98,41 @@ func main() {
 	auth.GET("/posts/:id/stats", hdl.GetStats)
 	auth.GET("/posts/:id/daily", hdl.GetDailyStats)
 
-	logger.Info("analytics service listening", zap.String("port", cfg.Port))
-	if err := r.Run(":" + cfg.Port); err != nil {
-		logger.Fatal("server failed", zap.Error(err))
+	// Internal (not routed by the gateway): how far view totals lag behind.
+	r.GET("/internal/view-sync", handler.ViewSync(batches))
+
+	srv := &http.Server{Addr: ":" + cfg.Port, Handler: r}
+	stopCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		logger.Info("analytics service listening", zap.String("port", cfg.Port))
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Fatal("server failed", zap.Error(err))
+		}
+	}()
+
+	// No in-process reconnect: on broker connection loss run the normal graceful shutdown
+	// (final flush) and exit non-zero so the container restarts and re-subscribes.
+	amqpLost := conn.NotifyClose(make(chan *amqp.Error, 1))
+	exitCode := 0
+	select {
+	case <-stopCtx.Done():
+		logger.Info("shutting down")
+	case amqpErr := <-amqpLost:
+		logger.Error("RabbitMQ connection lost, shutting down for restart", zap.Error(amqpErr))
+		exitCode = 1
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("http shutdown failed", zap.Error(err))
+	}
+	// Final flush: pushes in-memory fallback details to Redis and applies the
+	// current batch. Anything not applied stays pending in Redis for next start.
+	s.Stop(shutdownCtx)
+	if exitCode != 0 {
+		os.Exit(exitCode)
 	}
 }

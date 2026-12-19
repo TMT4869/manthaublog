@@ -3,9 +3,9 @@ package handler
 import (
 	"io"
 	"net/http"
-	"path/filepath"
 	"strings"
 
+	"media-service/processor"
 	"media-service/publisher"
 	"media-service/storage"
 
@@ -23,11 +23,15 @@ var allowedMIME = map[string]string{
 
 type Handler struct {
 	storage   storage.Storage
-	publisher *publisher.Publisher
+	publisher MediaPublisher
 	logger    *zap.Logger
 }
 
-func New(s storage.Storage, pub *publisher.Publisher, logger *zap.Logger) *Handler {
+type MediaPublisher interface {
+	PublishMediaProcess(publisher.MediaProcessEvent) error
+}
+
+func New(s storage.Storage, pub MediaPublisher, logger *zap.Logger) *Handler {
 	return &Handler{storage: s, publisher: pub, logger: logger}
 }
 
@@ -71,6 +75,7 @@ func (h *Handler) Upload(c *gin.Context) {
 	if err := h.publisher.PublishMediaProcess(publisher.MediaProcessEvent{
 		UserID:   userID,
 		Filename: filename,
+		TraceID:  c.GetHeader("X-Trace-ID"),
 	}); err != nil {
 		h.logger.Warn("publish media.process failed", zap.Error(err))
 	}
@@ -81,21 +86,41 @@ func (h *Handler) Upload(c *gin.Context) {
 	})
 }
 
+// Delete removes the original first and then every variant. The original's
+// absence is what tells an in-flight worker job to stop and clean up, so it must
+// go first. Every step is idempotent: repeating a delete after success, or after
+// a partial failure, answers 200 and finishes the job. A real storage error
+// answers 500 so the caller knows to retry.
 func (h *Handler) Delete(c *gin.Context) {
 	userID := c.GetHeader("X-User-ID")
 	filename := c.Param("filename")
+	if filename == "" || filename == "." || filename == ".." || strings.ContainsAny(filename, `/\`) {
+		c.JSON(400, gin.H{"error": "invalid filename"})
+		return
+	}
 
-	base := strings.TrimSuffix(filename, filepath.Ext(filename))
-
-	h.storage.Delete(userID, filename)
-	for _, v := range []string{"thumbnail", "medium", "large"} {
-		if err := h.storage.Delete(userID, v+"_"+base+".jpg"); err != nil {
-			h.logger.Warn("delete variant failed",
+	if err := h.storage.Delete(userID, filename); err != nil {
+		h.logger.Error("delete original failed",
+			zap.String("filename", filename),
+			zap.Error(err),
+		)
+		c.JSON(500, gin.H{"error": "delete failed"})
+		return
+	}
+	failed := false
+	for _, v := range processor.VariantNames() {
+		if err := h.storage.Delete(userID, processor.VariantFilename(v, filename)); err != nil {
+			failed = true
+			h.logger.Error("delete variant failed",
 				zap.String("variant", v),
 				zap.String("filename", filename),
 				zap.Error(err),
 			)
 		}
+	}
+	if failed {
+		c.JSON(500, gin.H{"error": "delete incomplete, retry"})
+		return
 	}
 
 	c.JSON(200, gin.H{"deleted": filename})
