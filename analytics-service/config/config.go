@@ -7,21 +7,23 @@ import (
 )
 
 type Config struct {
-	Port          string
-	DatabaseURL   string
-	RedisAddr     string
-	RedisPassword string
-	RabbitMQURL   string
+	InternalAPIToken string // shared secret for service-to-service calls
+	Port             string
+	DatabaseURL      string
+	RedisAddr        string
+	RedisPassword    string
+	RabbitMQURL      string
 }
 
 func Load() *Config {
 	_ = godotenv.Load(".env.local")
 	return &Config{
-		Port:          getEnv("SERVER_PORT", "8087"),
-		DatabaseURL:   getEnv("DATABASE_URL", "postgres://postgres:secret@postgres:5432/analytics_db"),
-		RedisAddr:     getEnv("REDIS_HOST", "redis") + ":" + getEnv("REDIS_PORT", "6379"),
-		RedisPassword: getEnv("REDIS_PASSWORD", ""),
-		RabbitMQURL:   buildRabbitMQURL(),
+		InternalAPIToken: getEnv("INTERNAL_API_TOKEN", ""),
+		Port:             getEnv("SERVER_PORT", "8087"),
+		DatabaseURL:      getEnv("DATABASE_URL", "postgres://postgres:secret@postgres:5432/analytics_db"),
+		RedisAddr:        getEnv("REDIS_HOST", "redis") + ":" + getEnv("REDIS_PORT", "6379"),
+		RedisPassword:    getEnv("REDIS_PASSWORD", ""),
+		RabbitMQURL:      buildRabbitMQURL(),
 	}
 }
 

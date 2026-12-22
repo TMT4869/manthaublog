@@ -20,11 +20,13 @@ public class PostClient {
 
     public PostClient(@Value("${app.post-service.url}") String baseUrl,
                       @Value("${app.post-service.connect-timeout:1s}") Duration connectTimeout,
-                      @Value("${app.post-service.read-timeout:3s}") Duration readTimeout) {
+                      @Value("${app.post-service.read-timeout:3s}") Duration readTimeout,
+                           @Value("${app.internal-api.token:}") String internalToken) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
-        this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                .defaultHeaders(h -> { if (!internalToken.isBlank()) h.set("X-Internal-Token", internalToken.trim()); }).build();
     }
 
     /**

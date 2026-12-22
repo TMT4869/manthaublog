@@ -22,11 +22,13 @@ public class FollowingClient {
 
     public FollowingClient(@Value("${app.user-service.url}") String baseUrl,
                            @Value("${app.user-service.connect-timeout:1s}") Duration connectTimeout,
-                           @Value("${app.user-service.read-timeout:3s}") Duration readTimeout) {
+                           @Value("${app.user-service.read-timeout:3s}") Duration readTimeout,
+                           @Value("${app.internal-api.token:}") String internalToken) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
-        this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                .defaultHeaders(h -> { if (!internalToken.isBlank()) h.set("X-Internal-Token", internalToken.trim()); }).build();
     }
 
     record FollowingPage(List<UUID> userIds, UUID nextCursor) {}

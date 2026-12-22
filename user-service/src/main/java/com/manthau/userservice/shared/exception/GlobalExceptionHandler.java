@@ -67,6 +67,8 @@ public class GlobalExceptionHandler {
                 .status(status.value())
                 .error(status.getReasonPhrase())
                 .message(message)
+                .title(status.getReasonPhrase())
+                .detail(message)
                 .timestamp(LocalDateTime.now(ZoneOffset.UTC))
                 .build();
     }

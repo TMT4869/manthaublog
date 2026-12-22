@@ -21,11 +21,13 @@ type Client struct {
 	authURL    string // admins: auth-service owns roles
 	userURL    string // followers, display names: user-service owns the follow graph
 	postURL    string // post title/author/slug for comment notifications
+	token      string // INTERNAL_API_TOKEN, blank when service auth is off
 	httpClient *http.Client
 }
 
-func New(authURL, userURL, postURL string) *Client {
+func New(authURL, userURL, postURL, token string) *Client {
 	return &Client{
+		token:      token,
 		authURL:    authURL,
 		userURL:    userURL,
 		postURL:    postURL,
@@ -100,6 +102,9 @@ func (c *Client) getJSON(ctx context.Context, u string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return err
+	}
+	if c.token != "" {
+		req.Header.Set("X-Internal-Token", c.token)
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

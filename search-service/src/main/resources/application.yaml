@@ -34,6 +34,9 @@ spring:
           max-interval: 10s
 
 app:
+  internal-api:
+    # Shared secret for service-to-service calls; blank turns the check off
+    token: ${INTERNAL_API_TOKEN:}
   post-service:
     url: ${POST_SERVICE_URL:http://localhost:8083}
   user-service:

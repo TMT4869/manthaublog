@@ -9,9 +9,11 @@ public class AuthorProfileClient {
 
     private final RestClient restClient;
 
-    public AuthorProfileClient(@Value("${app.user-service.url}") String userServiceUrl) {
+    public AuthorProfileClient(@Value("${app.user-service.url}") String userServiceUrl,
+                           @Value("${app.internal-api.token:}") String internalToken) {
         this.restClient = RestClient.builder()
                 .baseUrl(userServiceUrl)
+                .defaultHeaders(h -> { if (!internalToken.isBlank()) h.set("X-Internal-Token", internalToken.trim()); })
                 .build();
     }
 

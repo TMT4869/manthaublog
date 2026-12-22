@@ -32,7 +32,7 @@ func TestFollowersPageDistinguishesEmptyFromFailure(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			ids, next, err := New("", srv.URL, "").FollowersPage(context.Background(), "u1", "", 500)
+			ids, next, err := New("", srv.URL, "", "").FollowersPage(context.Background(), "u1", "", 500)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
 			}
@@ -48,7 +48,7 @@ func TestPostNotFound(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
-	if _, err := New("", "", srv.URL).Post(context.Background(), "p1"); !errors.Is(err, ErrNotFound) {
+	if _, err := New("", "", srv.URL, "").Post(context.Background(), "p1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }
@@ -61,8 +61,24 @@ func TestAdminsUsesAuthService(t *testing.T) {
 		_, _ = w.Write([]byte(`{"userIds":["a1"]}`))
 	}))
 	defer srv.Close()
-	ids, err := New(srv.URL, "", "").Admins(context.Background())
+	ids, err := New(srv.URL, "", "", "").Admins(context.Background())
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("ids=%v err=%v", ids, err)
+	}
+}
+
+func TestSendsServiceToken(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("X-Internal-Token")
+		_, _ = w.Write([]byte(`{"userIds":[]}`))
+	}))
+	defer srv.Close()
+
+	if _, err := New(srv.URL, "", "", "s3cret").Admins(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got != "s3cret" {
+		t.Fatalf("X-Internal-Token = %q", got)
 	}
 }

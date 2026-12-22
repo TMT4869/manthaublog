@@ -70,7 +70,7 @@ func main() {
 	}()
 
 	pub := publisher.New(rdb)
-	lookup := client.New(cfg.AuthServiceURL, cfg.UserServiceURL, cfg.PostServiceURL)
+	lookup := client.New(cfg.AuthServiceURL, cfg.UserServiceURL, cfg.PostServiceURL, cfg.InternalAPIToken)
 	h := hub.New(rdb, logger)
 	handlers := consumer.NewHandlers(store, pub, lookup, logger)
 	consumer.New(conn, handlers, cfg, logger).Start()

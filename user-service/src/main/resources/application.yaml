@@ -64,6 +64,9 @@ server:
   port: 8082
 
 app:
+  internal-api:
+    # Shared secret for service-to-service calls; blank turns the check off
+    token: ${INTERNAL_API_TOKEN:}
   outbox:
     poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
     batch-size: 100

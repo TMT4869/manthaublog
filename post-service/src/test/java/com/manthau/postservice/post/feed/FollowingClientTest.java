@@ -38,7 +38,7 @@ class FollowingClientTest {
         });
         server.start();
         client = new FollowingClient("http://127.0.0.1:" + server.getAddress().getPort(),
-                Duration.ofSeconds(1), Duration.ofMillis(500));
+                Duration.ofSeconds(1), Duration.ofMillis(500), "test-token");
     }
 
     @AfterEach

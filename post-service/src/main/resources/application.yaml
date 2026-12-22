@@ -56,6 +56,9 @@ spring:
           max-interval: 10s
 
 app:
+  internal-api:
+    # Shared secret for service-to-service calls; blank turns the check off
+    token: ${INTERNAL_API_TOKEN:}
   review:
     # Automated review checks (GET /api/admin/posts/{id}/checks)
     min-words: ${REVIEW_MIN_WORDS:300}

@@ -3,13 +3,15 @@ monitoring agent can alert on it.
 
   python scripts/ops/delivery_lag.py [-p compose-project] [--max-outbox 60] [--max-view-sync 300] [--max-dlq 0]
 """
-import argparse, json, subprocess, sys, urllib.request
+import argparse, json, os, subprocess, sys, urllib.request
 
 OUTBOX = {"auth": 8081, "user": 8082, "post": 8083, "comment": 8084}
 
 
 def get(url):
-    with urllib.request.urlopen(url, timeout=5) as r:
+    token = os.environ.get("INTERNAL_API_TOKEN", "")
+    req = urllib.request.Request(url, headers={"X-Internal-Token": token} if token else {})
+    with urllib.request.urlopen(req, timeout=5) as r:
         return json.load(r)
 
 

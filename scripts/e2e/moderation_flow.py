@@ -6,7 +6,7 @@ Usage (from manthaublog/; separate compose project, so your dev volumes are unto
   python scripts/e2e/media_flow.py
   docker compose --env-file .env.local -p manthaublog-e2e down -v
 """
-import json, subprocess, sys, time, uuid, threading, urllib.request, urllib.error
+import json, os, subprocess, sys, time, uuid, threading, urllib.request, urllib.error
 
 GW = "http://localhost:8080"
 P = "manthaublog-e2e"
@@ -158,6 +158,7 @@ def delivery_scenarios(admin, author, followers, category):
     check("feed follows follow", other in feed(reader))
     http("DELETE", f"/api/users/{author2['name']}/follow", None, reader["token"])
     check("feed follows unfollow", other not in feed(reader))
+    check("posts_count caught up before the outage", wait(lambda: posts_count(author["id"]) == 4, timeout=60), str(posts_count(author["id"])))
     compose("stop", "user-service")
     s = feed(reader)
     check("feed with user-service down is 503, not empty", s == 503, str(s)[:80])
@@ -362,6 +363,12 @@ def main():
     check("draft blocked for non-owner", s == 403, str(s))
 
     delivery_scenarios(admin, author, followers, category)
+
+    if os.environ.get("INTERNAL_API_TOKEN"):  # everything above already proves the services send it
+        for port, path in [(8081, "/internal/users/admins"), (8082, f"/api/internal/users/{author['id']}"),
+                           (8083, "/api/internal/posts/publication-states"), (8087, "/internal/view-sync")]:
+            s = http("GET", path, base=f"http://localhost:{port}")[0]
+            check(f"internal API on {port} refuses callers without the token", s == 401, str(s))
 
     failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")

@@ -99,7 +99,7 @@ func main() {
 	auth.GET("/posts/:id/daily", hdl.GetDailyStats)
 
 	// Internal (not routed by the gateway): how far view totals lag behind.
-	r.GET("/internal/view-sync", handler.ViewSync(batches))
+	r.GET("/internal/view-sync", handler.RequireInternalToken(cfg.InternalAPIToken), handler.ViewSync(batches))
 
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: r}
 	stopCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

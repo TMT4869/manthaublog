@@ -56,6 +56,8 @@ done
 
 The lines marked `<- required` are secrets and come out empty: fill them in.
 
+Set `INTERNAL_API_TOKEN` to a long random value in the root `.env.local` on any server: services then require it on calls between each other (blank leaves the internal API open).
+
 At minimum, set these values in the root `.env.local`:
 
 ```env
