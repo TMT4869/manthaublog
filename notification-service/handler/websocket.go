@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"go.uber.org/zap"
@@ -20,12 +21,13 @@ func (h *Handler) WebSocket(c *gin.Context) {
 	}
 	defer conn.Close()
 
-	userID := c.GetString(ctxUserID)
-	h.hub.Register(userID, conn)
+	// Not the request's context: the connection has been taken over from the HTTP server.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go h.hub.Serve(ctx, c.GetString(ctxUserID), conn)
 
 	for {
 		if _, _, err := conn.ReadMessage(); err != nil {
-			h.hub.Unregister(userID)
 			return
 		}
 	}

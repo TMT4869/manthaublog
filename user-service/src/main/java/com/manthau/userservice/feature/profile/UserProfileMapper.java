@@ -6,10 +6,6 @@ import org.springframework.stereotype.Component;
 public class UserProfileMapper {
 
     public UserProfileResponse toResponse(UserProfile entity) {
-        return toResponse(entity, null);
-    }
-
-    public UserProfileResponse toResponse(UserProfile entity, Boolean isFollowing) {
         return UserProfileResponse.builder()
                 .id(entity.getId())
                 .username(entity.getUsername())
@@ -20,10 +16,7 @@ public class UserProfileMapper {
                 .avatarUrl(entity.getAvatarUrl())
                 .website(entity.getWebsite())
                 .location(entity.getLocation())
-                .followersCount(entity.getFollowersCount())
-                .followingCount(entity.getFollowingCount())
                 .postsCount(entity.getPostsCount())
-                .isFollowing(isFollowing)
                 .createdAt(entity.getCreatedAt())
                 .build();
     }

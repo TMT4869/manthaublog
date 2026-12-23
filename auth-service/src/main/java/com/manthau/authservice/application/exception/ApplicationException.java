@@ -25,11 +25,15 @@ public class ApplicationException extends RuntimeException {
         return new ApplicationException(message, ErrorCode.UNAUTHORIZED);
     }
 
+    public static ApplicationException forbidden(String message) {
+        return new ApplicationException(message, ErrorCode.FORBIDDEN);
+    }
+
     public static ApplicationException badRequest(String message) {
         return new ApplicationException(message, ErrorCode.BAD_REQUEST);
     }
 
     public enum ErrorCode {
-        NOT_FOUND, CONFLICT, UNAUTHORIZED, BAD_REQUEST
+        NOT_FOUND, CONFLICT, UNAUTHORIZED, FORBIDDEN, BAD_REQUEST
     }
 }

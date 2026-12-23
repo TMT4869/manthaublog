@@ -12,7 +12,7 @@ import java.util.UUID;
 
 /**
  * Service-to-service endpoints. Not routed by the API gateway (it only forwards /auth/**).
- * auth-service owns roles, so it is the source for "who are the admins".
+ * auth-service owns roles, so it is the source for "who reviews posts" (editors and administrators).
  */
 @RestController
 @RequiredArgsConstructor
@@ -24,7 +24,7 @@ public class InternalUserController {
 
     @GetMapping("/internal/users/admins")
     public UserIdsResponse admins() {
-        List<String> ids = userRepository.findIdsByRoleIn(EnumSet.of(UserRole.ADMIN, UserRole.SUPER_ADMIN))
+        List<String> ids = userRepository.findIdsByRoleIn(EnumSet.of(UserRole.EDITOR, UserRole.ADMIN))
                 .stream().map(UUID::toString).toList();
         return new UserIdsResponse(ids);
     }

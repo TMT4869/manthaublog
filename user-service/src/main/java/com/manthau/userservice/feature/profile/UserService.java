@@ -1,6 +1,5 @@
 package com.manthau.userservice.feature.profile;
 
-import com.manthau.userservice.feature.follow.FollowRepository;
 import com.manthau.userservice.feature.postscount.PostsCountService;
 import com.manthau.userservice.shared.cache.CacheService;
 import com.manthau.userservice.shared.exception.DisplayNameAlreadyExistsException;
@@ -21,7 +20,6 @@ public class UserService {
     private final UserProfileRepository userProfileRepository;
     private final UserProfileMapper userProfileMapper;
     private final CacheService cacheService;
-    private final FollowRepository followRepository;
     private final NameTagGenerator nameTagGenerator;
     private final PostsCountService postsCount;
 
@@ -30,32 +28,17 @@ public class UserService {
     // =================== READ ===================
 
     // Public profile - cache-aside pattern
-    // requesterId is nullable: null for anonymous users, populated for signed-in users.
-    public UserProfileResponse getPublicProfile(String username, UUID requesterId) {
+    public UserProfileResponse getPublicProfile(String username) {
         UserProfileResponse cached = cacheService.getProfile(username);
-        if (cached != null && requesterId == null) {
-            // Use the cache only for anonymous users because signed-in users need accurate isFollowing data.
+        if (cached != null) {
             log.debug("Cache hit for profile: {}", username);
             return cached;
         }
 
-        UserProfile profile = userProfileRepository.findByUsername(username)
+        UserProfileResponse response = userProfileRepository.findByUsername(username)
+                .map(userProfileMapper::toResponse)
                 .orElseThrow(() -> new UserNotFoundException(username));
-
-        // Check whether the requester is following this profile.
-        Boolean isFollowing = null;
-        if (requesterId != null) {
-            isFollowing = followRepository.existsByIdFollowerIdAndIdFollowingId(
-                    requesterId, profile.getId());
-        }
-
-        UserProfileResponse response = userProfileMapper.toResponse(profile, isFollowing);
-
-        // Cache responses only for anonymous users (isFollowing = null).
-        if (requesterId == null) {
-            cacheService.setProfile(username, response);
-        }
-
+        cacheService.setProfile(username, response);
         return response;
     }
 
@@ -65,7 +48,7 @@ public class UserService {
                 .orElseThrow(() -> new UserNotFoundException(userId.toString()));
 
         // Banned users can still view their own profile.
-        return userProfileMapper.toResponse(profile, null);
+        return userProfileMapper.toResponse(profile);
     }
 
     // =================== UPDATE ===================
@@ -81,7 +64,7 @@ public class UserService {
         // Invalidate the cache after updating the profile.
         cacheService.evictProfile(profile.getUsername());
 
-        return userProfileMapper.toResponse(profile, null);
+        return userProfileMapper.toResponse(profile);
     }
 
     // =================== DELETE ===================
@@ -140,16 +123,6 @@ public class UserService {
         }
 
         return profile;
-    }
-
-    public UserProfile findByIdOrThrow(UUID userId) {
-        return userProfileRepository.findById(userId)
-                .orElseThrow(() -> new UserNotFoundException(userId.toString()));
-    }
-
-    public UserProfile findByUsernameOrThrow(String username) {
-        return userProfileRepository.findByUsername(username)
-                .orElseThrow(() -> new UserNotFoundException(username));
     }
 
     // Called when a UserRegisteredEvent is received from Auth Service.

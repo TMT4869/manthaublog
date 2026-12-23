@@ -21,6 +21,6 @@ public record UserPrincipal(UUID userId, String role) {
     }
 
     public boolean isAdmin() {
-        return "ADMIN".equalsIgnoreCase(role) || "SUPER_ADMIN".equalsIgnoreCase(role);
+        return "ADMIN".equals(role);
     }
 }

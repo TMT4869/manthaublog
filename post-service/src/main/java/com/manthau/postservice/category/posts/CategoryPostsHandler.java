@@ -25,7 +25,7 @@ public class CategoryPostsHandler {
         if (!categoryRepository.existsBySlug(categorySlug)) {
             throw new NotFoundException("Category not found");
         }
-        PageRequest pageable = PageRequest.of(page, size, Sort.by(Post::getPublishedAt).descending());
+        PageRequest pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100), Sort.by(Post::getPublishedAt).descending());
         return postRepository.findByCategorySlug(categorySlug, PostStatus.published, pageable)
                 .map(PostSummaryDto::from);
     }

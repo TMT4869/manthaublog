@@ -10,7 +10,7 @@ func Setup(h *handler.Handler, storagePath string) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 
-	auth := handler.RequireUserID()
+	auth := handler.RequireContributor()
 
 	api := r.Group("/api/media", auth)
 	api.POST("/upload", h.Upload)

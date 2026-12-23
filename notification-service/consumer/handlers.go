@@ -7,24 +7,17 @@ import (
 	"fmt"
 	"sync"
 
-	"notification-service/client"
 	"notification-service/db"
 	"notification-service/publisher"
 
 	"go.uber.org/zap"
 )
 
-const (
-	followerPageSize = 500
-	workerPool       = 8
-)
+const workerPool = 8
 
 // Lookup is the subset of client.Client the handlers need (faked in tests).
 type Lookup interface {
-	FollowersPage(ctx context.Context, authorID, after string, size int) ([]string, string, error)
 	Admins(ctx context.Context) ([]string, error)
-	Post(ctx context.Context, postID string) (client.Post, error)
-	DisplayName(ctx context.Context, userID string) (string, error)
 }
 
 // permanentError marks a message that can never succeed (bad payload); it is dead-lettered, not retried.
@@ -105,42 +98,12 @@ func (h *Handlers) PostApproved(ctx context.Context, body []byte) error {
 	if e.PostID == "" || e.AuthorID == "" {
 		return permanent(errors.New("post.approved: missing postId/authorId"))
 	}
-	key := eventKey(e.EventID, "post.approved", e.PostID)
-	link := postLink(e.Slug)
-
-	if err := h.save(ctx, []db.Notification{{
-		EventID: key, UserID: e.AuthorID, Type: "post_approved",
-		Title: fmt.Sprintf("Your post \"%s\" has been approved", e.Title), Link: link,
-	}}); err != nil {
-		return err
-	}
-
-	// Page through followers. Any failed page aborts with an error; the retry walks all pages
-	// again and the unique index drops the recipients that were already written.
-	after := ""
-	for {
-		ids, next, err := h.lookup.FollowersPage(ctx, e.AuthorID, after, followerPageSize)
-		if err != nil {
-			return err
-		}
-		batch := make([]db.Notification, 0, len(ids))
-		for _, id := range ids {
-			if id == e.AuthorID {
-				continue
-			}
-			batch = append(batch, db.Notification{
-				EventID: key, UserID: id, Type: "new_post",
-				Title: fmt.Sprintf("New post: \"%s\"", e.Title), Link: link,
-			})
-		}
-		if err := h.save(ctx, batch); err != nil {
-			return err
-		}
-		if next == "" {
-			return nil
-		}
-		after = next
-	}
+	return h.save(ctx, []db.Notification{{
+		EventID: eventKey(e.EventID, "post.approved", e.PostID),
+		UserID:  e.AuthorID, Type: "post_approved",
+		Title: fmt.Sprintf("Your post \"%s\" has been approved", e.Title),
+		Link:  postLink(e.Slug),
+	}})
 }
 
 func (h *Handlers) PostSubmitted(ctx context.Context, body []byte) error {
@@ -181,65 +144,4 @@ func (h *Handlers) PostRejected(ctx context.Context, body []byte) error {
 		Title: fmt.Sprintf("Your post \"%s\" was rejected", e.Title),
 		Body:  e.Reason,
 	}})
-}
-
-func (h *Handlers) UserFollowed(ctx context.Context, body []byte) error {
-	var e UserFollowedEvent
-	if err := decode(body, &e); err != nil {
-		return err
-	}
-	if e.FollowerID == "" || e.FollowingID == "" {
-		return permanent(errors.New("user.followed: missing followerId/followingId"))
-	}
-	name := e.FollowerUsername
-	if name == "" {
-		name = "Someone"
-	}
-	return h.save(ctx, []db.Notification{{
-		EventID: eventKey(e.EventID, "user.followed", e.FollowerID+">"+e.FollowingID),
-		UserID:  e.FollowingID, Type: "new_follower",
-		Title: fmt.Sprintf("%s started following you", name),
-	}})
-}
-
-func (h *Handlers) CommentCreated(ctx context.Context, body []byte) error {
-	var e CommentCreatedEvent
-	if err := decode(body, &e); err != nil {
-		return err
-	}
-	if e.PostID == "" || e.AuthorID == "" {
-		return permanent(errors.New("comment.created: missing postId/authorId"))
-	}
-
-	post, err := h.lookup.Post(ctx, e.PostID)
-	if errors.Is(err, client.ErrNotFound) {
-		h.logger.Info("comment on missing/unpublished post, no notification", zap.String("postId", e.PostID))
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	name, err := h.lookup.DisplayName(ctx, e.AuthorID)
-	if errors.Is(err, client.ErrNotFound) {
-		name = "Someone"
-	} else if err != nil {
-		return err
-	}
-
-	key := eventKey(e.EventID, "comment.created", e.CommentID)
-	link := postLink(post.Slug)
-	var ns []db.Notification
-	if post.AuthorID != "" && post.AuthorID != e.AuthorID {
-		ns = append(ns, db.Notification{
-			EventID: key, UserID: post.AuthorID, Type: "new_comment",
-			Title: fmt.Sprintf("%s commented on your post \"%s\"", name, post.Title), Link: link,
-		})
-	}
-	if e.ParentAuthorID != "" && e.ParentAuthorID != e.AuthorID && e.ParentAuthorID != post.AuthorID {
-		ns = append(ns, db.Notification{
-			EventID: key, UserID: e.ParentAuthorID, Type: "comment_reply",
-			Title: fmt.Sprintf("%s replied to your comment on \"%s\"", name, post.Title), Link: link,
-		})
-	}
-	return h.save(ctx, ns)
 }

@@ -14,8 +14,6 @@ type Config struct {
 	RedisPassword    string
 	RabbitMQURL      string
 	AuthServiceURL   string // source of admin ids (auth owns roles)
-	UserServiceURL   string // source of follower ids and display names
-	PostServiceURL   string // post lookup for comment notifications
 	SMTPHost         string
 	SMTPPort         string
 	SMTPUser         string
@@ -32,8 +30,6 @@ func Load() *Config {
 		RedisPassword:    getEnv("REDIS_PASSWORD", ""),
 		RabbitMQURL:      buildRabbitMQURL(),
 		AuthServiceURL:   getEnv("AUTH_SERVICE_URL", "http://auth-service:8081"),
-		UserServiceURL:   getEnv("USER_SERVICE_URL", "http://user-service:8082"),
-		PostServiceURL:   getEnv("POST_SERVICE_URL", "http://post-service:8083"),
 		SMTPHost:         getEnv("SMTP_HOST", "smtp.gmail.com"),
 		SMTPPort:         getEnv("SMTP_PORT", "587"),
 		SMTPUser:         getEnv("SMTP_USER", ""),

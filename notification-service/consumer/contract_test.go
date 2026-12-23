@@ -29,14 +29,4 @@ func TestConsumedEventsMatchContract(t *testing.T) {
 			t.Errorf("%s: no reason", event)
 		}
 	}
-	var f UserFollowedEvent
-	decodeSample(t, "user.followed", &f)
-	if f.EventID == "" || f.FollowerID == "" || f.FollowingID == "" || f.FollowerUsername == "" {
-		t.Errorf("user.followed: %+v", f)
-	}
-	var c CommentCreatedEvent
-	decodeSample(t, "comment.created", &c)
-	if c.EventID == "" || c.CommentID == "" || c.PostID == "" || c.AuthorID == "" {
-		t.Errorf("comment.created: %+v", c)
-	}
 }

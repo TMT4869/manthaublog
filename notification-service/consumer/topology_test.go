@@ -35,7 +35,7 @@ func TestTopologyMatchesDefinitions(t *testing.T) {
 	for _, b := range defs.Bindings {
 		bound[binding{b.Destination, b.Source, b.RoutingKey}] = true
 	}
-	for _, b := range []binding{qPostSubmitted, qPostApproved, qPostRejected, qUserFollowed, qCommentCreated} {
+	for _, b := range []binding{qPostSubmitted, qPostApproved, qPostRejected} {
 		if !bound[b] {
 			t.Errorf("binding %+v is not in definitions.json", b)
 		}
@@ -43,8 +43,8 @@ func TestTopologyMatchesDefinitions(t *testing.T) {
 			t.Errorf("%s: arguments %v", b.queue, queues[b.queue])
 		}
 	}
-	for _, q := range []string{qPostSubmitted.queue, qPostApproved.queue, qPostRejected.queue, qUserFollowed.queue,
-		qCommentCreated.queue, queueEmailSend, queueNewsletter} {
+	for _, q := range []string{qPostSubmitted.queue, qPostApproved.queue, qPostRejected.queue,
+		queueEmailSend, queueNewsletter} {
 		args, ok := queues[q+".retry"]
 		if !ok || args["x-dead-letter-exchange"] != "" || args["x-dead-letter-routing-key"] != q {
 			t.Errorf("%s.retry: arguments %v", q, args)

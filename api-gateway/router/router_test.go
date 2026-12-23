@@ -2,7 +2,6 @@ package router
 
 import (
 	"api-gateway/config"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -24,7 +23,7 @@ func TestReaderRoutesAndProtectedPostRoutes(t *testing.T) {
 	t.Cleanup(func() { _ = redisClient.Close() })
 	router := Setup(redisClient, &config.Config{
 		AuthServiceURL: upstream.URL, UserServiceURL: upstream.URL,
-		PostServiceURL: upstream.URL, CommentServiceURL: upstream.URL,
+		PostServiceURL:   upstream.URL,
 		SearchServiceURL: upstream.URL, NotificationServiceURL: upstream.URL,
 		AnalyticsServiceURL: upstream.URL, MediaServiceURL: upstream.URL,
 	})
@@ -40,14 +39,25 @@ func TestReaderRoutesAndProtectedPostRoutes(t *testing.T) {
 		{http.MethodGet, "/api/search/suggestions?q=writing", http.StatusOK},
 		{http.MethodGet, "/api/posts", http.StatusOK},
 		{http.MethodGet, "/api/posts/field-guide", http.StatusOK},
-		{http.MethodGet, "/api/posts/feed", http.StatusUnauthorized},
 		{http.MethodPost, "/api/posts", http.StatusUnauthorized},
 		{http.MethodPut, "/api/posts/draft", http.StatusUnauthorized},
-		{http.MethodGet, "/api/comments?postId=example", http.StatusUnauthorized},
-		{http.MethodPost, "/api/comments", http.StatusUnauthorized},
-		{http.MethodPut, "/api/comments/example/vote", http.StatusUnauthorized},
-		{http.MethodDelete, "/api/comments/example/vote", http.StatusUnauthorized},
+		// Comments and reactions no longer exist.
+		{http.MethodGet, "/api/comments?postId=example", http.StatusNotFound},
+		{http.MethodPost, "/api/comments", http.StatusNotFound},
+		{http.MethodPut, "/api/comments/example/vote", http.StatusNotFound},
+		{http.MethodPost, "/api/reactions", http.StatusNotFound},
 		{http.MethodGet, "/api/admin/posts/pending?lang=es", http.StatusUnauthorized},
+		{http.MethodGet, "/api/admin/users", http.StatusUnauthorized},
+		{http.MethodGet, "/api/me", http.StatusUnauthorized},
+		// Guests read public profiles only.
+		{http.MethodGet, "/api/users/jane", http.StatusOK},
+		{http.MethodGet, "/api/users/me", http.StatusUnauthorized},
+		{http.MethodGet, "/api/users/jane/followers", http.StatusUnauthorized},
+		{http.MethodPut, "/api/users/jane", http.StatusUnauthorized},
+		{http.MethodGet, "/api/posts/mine", http.StatusUnauthorized},
+		{http.MethodGet, "/api/notifications?limit=50", http.StatusUnauthorized},
+		{http.MethodGet, "/ws", http.StatusUnauthorized},
+		{http.MethodGet, "/ws?token=not-a-jwt", http.StatusUnauthorized},
 	} {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
 			request, err := http.NewRequestWithContext(t.Context(), tt.method, gateway.URL+tt.path, nil)
@@ -69,7 +79,7 @@ func TestReaderRoutesAndProtectedPostRoutes(t *testing.T) {
 	}
 }
 
-func TestTagAndReactionRoutes(t *testing.T) {
+func TestTagRoutes(t *testing.T) {
 	newUpstream := func(name string) *httptest.Server {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Test-Upstream", name)
@@ -82,7 +92,6 @@ func TestTagAndReactionRoutes(t *testing.T) {
 	}
 	other := newUpstream("other")
 	posts := newUpstream("post-service")
-	comments := newUpstream("comment-service")
 	redisClient := redis.NewClient(&redis.Options{
 		Addr: "127.0.0.1:0", DialTimeout: 25 * time.Millisecond,
 		DialerRetries: 1, MaxRetries: -1,
@@ -90,7 +99,7 @@ func TestTagAndReactionRoutes(t *testing.T) {
 	t.Cleanup(func() { _ = redisClient.Close() })
 	gateway := httptest.NewServer(Setup(redisClient, &config.Config{
 		AuthServiceURL: other.URL, UserServiceURL: other.URL,
-		PostServiceURL: posts.URL, CommentServiceURL: comments.URL,
+		PostServiceURL:   posts.URL,
 		SearchServiceURL: other.URL, NotificationServiceURL: other.URL,
 		AnalyticsServiceURL: other.URL, MediaServiceURL: other.URL,
 		JWKSURI: other.URL + "/.well-known/jwks.json",
@@ -109,10 +118,6 @@ func TestTagAndReactionRoutes(t *testing.T) {
 		// Tag writes are not exposed through the gateway.
 		{http.MethodPost, "/api/tags", http.StatusNotFound, ""},
 		{http.MethodDelete, "/api/tags/golang/posts", http.StatusNotFound, ""},
-		// Reactions require a signed-in user.
-		{http.MethodPost, "/api/reactions", http.StatusUnauthorized, ""},
-		{http.MethodDelete, "/api/reactions", http.StatusUnauthorized, ""},
-		{http.MethodGet, "/api/reactions", http.StatusNotFound, ""},
 	} {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
 			request, err := http.NewRequestWithContext(t.Context(), tt.method, gateway.URL+tt.path, nil)
@@ -136,17 +141,6 @@ func TestTagAndReactionRoutes(t *testing.T) {
 				}
 				if got := response.Header.Get("X-Test-Path"); got != tt.path {
 					t.Fatalf("upstream path = %q, want %q", got, tt.path)
-				}
-			}
-			if tt.status == http.StatusUnauthorized {
-				var body struct {
-					Error string `json:"error"`
-				}
-				if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
-					t.Fatal(err)
-				}
-				if body.Error != "missing token" {
-					t.Fatalf("error = %q, want %q", body.Error, "missing token")
 				}
 			}
 		})

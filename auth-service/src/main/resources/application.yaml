@@ -73,6 +73,8 @@ logging:
     correlation: "[%X{traceId:-}] [%X{eventId:-}] "
 
 app:
+  # The verified account with this email becomes the first ADMIN, only while there is none
+  bootstrap-admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
   internal-api:
     # Shared secret for service-to-service calls; blank turns the check off
     token: ${INTERNAL_API_TOKEN:}

@@ -67,6 +67,7 @@ func TestUploadProcessDelete(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/media/upload", &body)
 			req.Header.Set("Content-Type", form.FormDataContentType())
 			req.Header.Set("X-User-ID", "test-user")
+			req.Header.Set("X-User-Role", "AUTHOR")
 			response := httptest.NewRecorder()
 			r.ServeHTTP(response, req)
 			if response.Code != 200 {
@@ -103,6 +104,7 @@ func TestUploadProcessDelete(t *testing.T) {
 			}
 			del := httptest.NewRequest(http.MethodDelete, "/api/media/"+result["filename"], nil)
 			del.Header.Set("X-User-ID", "test-user")
+			del.Header.Set("X-User-Role", "AUTHOR")
 			response = httptest.NewRecorder()
 			r.ServeHTTP(response, del)
 			if response.Code != 200 {
@@ -134,6 +136,7 @@ func TestUploadRejectsInvalidAndOversize(t *testing.T) {
 		_ = form.Close()
 		req := httptest.NewRequest(http.MethodPost, "/api/media/upload", &body)
 		req.Header.Set("X-User-ID", "u")
+		req.Header.Set("X-User-Role", "AUTHOR")
 		req.Header.Set("Content-Type", form.FormDataContentType())
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
@@ -171,6 +174,7 @@ func seedMedia(t *testing.T, store storage.Storage, userID, filename string) {
 func deleteMedia(r http.Handler, userID, filename string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/"+filename, nil)
 	req.Header.Set("X-User-ID", userID)
+	req.Header.Set("X-User-Role", "AUTHOR")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	return w
@@ -234,5 +238,28 @@ func TestDeleteRejectsInvalidFilename(t *testing.T) {
 	r := router.Setup(handler.New(storage.NewLocal(root), &recorder{}, zap.NewNop()), root)
 	if w := deleteMedia(r, "u", `a%5Cb.png`); w.Code != 400 {
 		t.Fatalf("backslash filename: %d", w.Code)
+	}
+}
+
+func TestReadersCannotUploadOrDelete(t *testing.T) {
+	root := t.TempDir()
+	pub := &recorder{}
+	r := router.Setup(handler.New(storage.NewLocal(root), pub, zap.NewNop()), root)
+	for _, tt := range []struct {
+		user, role string
+		want       int
+	}{{"", "", 401}, {"", "AUTHOR", 401}, {"u", "", 403}, {"u", "READER", 403}} {
+		for method, path := range map[string]string{
+			http.MethodPost: "/api/media/upload", http.MethodDelete: "/api/media/a.png",
+		} {
+			req := httptest.NewRequest(method, path, nil)
+			req.Header.Set("X-User-ID", tt.user)
+			req.Header.Set("X-User-Role", tt.role)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != tt.want {
+				t.Errorf("%s as %q/%q = %d, want %d", method, tt.user, tt.role, w.Code, tt.want)
+			}
+		}
 	}
 }

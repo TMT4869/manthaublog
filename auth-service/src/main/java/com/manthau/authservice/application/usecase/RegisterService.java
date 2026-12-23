@@ -1,14 +1,11 @@
 package com.manthau.authservice.application.usecase;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 import com.manthau.authservice.application.dto.AuthResult;
 import com.manthau.authservice.application.dto.RegisterCommand;
 import com.manthau.authservice.application.exception.ApplicationException;
 import com.manthau.authservice.application.port.in.RegisterUseCase;
 import com.manthau.authservice.application.port.out.*;
 import com.manthau.authservice.domain.enums.AuthProvider;
-import com.manthau.authservice.domain.model.OutboxEvent;
 import com.manthau.authservice.domain.model.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -17,19 +14,17 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Locale;
-import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class RegisterService implements RegisterUseCase {
 
     private final UserPort userPort;
-    private final OutboxEventPort outboxEventPort;
+    private final UserEvents events;
     private final AccessTokenPort accessTokenPort;
     private final RefreshTokenPort refreshTokenPort;
     private final PasswordHashPort passwordHashPort;
     private final EmailVerificationPort emailVerificationPort;
-    private final ObjectMapper objectMapper;
 
     @Override
     @Transactional
@@ -57,7 +52,7 @@ public class RegisterService implements RegisterUseCase {
 
         user = userPort.save(user);
 
-        publishRegisteredEvent(user, displayNameFrom(cmd, username));
+        events.registered(user, displayNameFrom(cmd, username));
 
         String verifyToken = emailVerificationPort.createToken(user.getId());
         emailVerificationPort.sendVerificationEmail(user.getEmail(), verifyToken);
@@ -66,26 +61,6 @@ public class RegisterService implements RegisterUseCase {
         String accessToken = accessTokenPort.generate(user, refreshToken.sessionId());
 
         return new AuthResult(accessToken, refreshToken.rawToken(), accessTokenPort.expiresInSeconds());
-    }
-
-    private void publishRegisteredEvent(User user, String displayName) {
-        try {
-            String payload = objectMapper.writeValueAsString(Map.of(
-                    "userId", user.getId().toString(),
-                    "username", user.getUsername(),
-                    "email", user.getEmail(),
-                    "displayName", displayName
-            ));
-            outboxEventPort.save(OutboxEvent.builder()
-                    .aggregateType("user")
-                    .aggregateId(user.getId())
-                    .eventType("user.registered")
-                    .payload(payload)
-                    .createdAt(LocalDateTime.now(ZoneOffset.UTC))
-                    .build());
-        } catch (JacksonException e) {
-            throw new IllegalStateException("Failed to serialize outbox payload", e);
-        }
     }
 
     private String displayNameFrom(RegisterCommand cmd, String username) {

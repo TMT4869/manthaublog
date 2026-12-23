@@ -12,8 +12,16 @@ import (
 
 func Setup(rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	r := gin.New()
+	// The rate limit and the logs use the client's address. Pages are rendered by the frontend
+	// server, which passes the reader's address on; nobody else may choose their own.
+	r.RemoteIPHeaders = []string{"X-Forwarded-For"}
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		panic("TRUSTED_PROXIES: " + err.Error())
+	}
+	r.Use(middleware.ClientIP())
 	r.Use(middleware.Logger())
 	r.Use(middleware.CORS())
+	r.Use(middleware.DrainRefused())
 
 	// Public routes — no JWT required
 	r.Any("/auth/*path", proxy.NewReverseProxy(cfg.AuthServiceURL))
@@ -23,7 +31,6 @@ func Setup(rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	posts := proxy.NewReverseProxy(cfg.PostServiceURL)
 	publicRateLimit := middleware.RateLimitMiddleware(rdb)
 	r.GET("/api/posts", publicRateLimit, posts)
-	r.GET("/api/posts/:slug", publicRateLimit, posts)
 	r.GET("/api/tags", publicRateLimit, posts)
 	r.GET("/api/tags/:slug/posts", publicRateLimit, posts)
 	search := proxy.NewReverseProxy(cfg.SearchServiceURL)
@@ -31,39 +38,52 @@ func Setup(rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	r.GET("/api/search/suggestions", publicRateLimit, search)
 
 	jwkCache := middleware.NewJWKCache(cfg.JWKSURI)
+	// Drafts are visible to their author and to reviewers, so a revoked role must not count here.
+	r.GET("/api/posts/:slug", middleware.OptionalAuth(jwkCache, rdb), posts)
+
+	// User routes need a token, except a guest reading a public profile.
+	r.Any("/api/users/*path",
+		middleware.UserRoutes(jwkCache, rdb),
+		proxy.NewReverseProxy(cfg.UserServiceURL))
+
+	// Realtime notifications. Browsers cannot set headers on a WebSocket, so the token is in the query.
+	r.GET("/ws", publicRateLimit, middleware.WebSocketAuth(jwkCache, rdb), proxy.NewReverseProxy(cfg.NotificationServiceURL))
 
 	// Protected routes
 	protected := r.Group("/api")
-	protected.Use(middleware.JWTMiddleware(jwkCache))
+	protected.Use(middleware.JWTMiddleware(jwkCache, rdb))
 	protected.Use(middleware.RateLimitMiddleware(rdb))
 	{
-		protected.Any("/users/*path", proxy.NewReverseProxy(cfg.UserServiceURL))
-		protected.GET("/posts/feed", posts)
+		protected.GET("/me", proxy.NewReverseProxy(cfg.AuthServiceURL))
+		// The reader's own library.
+		protected.GET("/me/bookmarks", posts)
+		protected.Match([]string{http.MethodGet, http.MethodPut, http.MethodDelete}, "/me/bookmarks/:postId", posts)
+		protected.Match([]string{http.MethodGet, http.MethodDelete}, "/me/history", posts)
+		protected.PUT("/me/history/:postId", posts)
+		protected.GET("/posts/mine", posts)
 		protected.POST("/posts", posts)
 		protected.Match([]string{
 			http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete,
 			http.MethodHead, http.MethodOptions, http.MethodConnect, http.MethodTrace,
 		}, "/posts/*path", posts)
-		comments := proxy.NewReverseProxy(cfg.CommentServiceURL)
-		protected.GET("/comments", comments)
-		protected.POST("/comments", comments)
-		protected.Any("/comments/*path", comments)
-		protected.POST("/reactions", comments)
-		protected.DELETE("/reactions", comments)
-		protected.Any("/notifications/*path", proxy.NewReverseProxy(cfg.NotificationServiceURL))
+		notifications := proxy.NewReverseProxy(cfg.NotificationServiceURL)
+		// Without the bare path gin redirects to "/notifications/", which the service redirects back.
+		protected.Any("/notifications", notifications)
+		protected.Any("/notifications/*path", notifications)
 		protected.Any("/analytics/*path", proxy.NewReverseProxy(cfg.AnalyticsServiceURL))
 		protected.Any("/media/*path", proxy.NewReverseProxy(cfg.MediaServiceURL))
 	}
 
-	// Admin-only routes — require role admin/super_admin
-	admin := r.Group("/api/admin")
-	admin.Use(middleware.JWTMiddleware(jwkCache))
-	admin.Use(middleware.RequireRole("admin", "super_admin"))
-	admin.Use(middleware.RateLimitMiddleware(rdb))
+	// Editors only review posts; accounts and categories are for administrators.
+	restricted := protected.Group("/admin")
+	restricted.Any("/posts/*path", middleware.RequireRole("EDITOR", "ADMIN"), posts)
+	admin := restricted.Group("", middleware.RequireRole("ADMIN"))
 	{
-		admin.Any("/posts/*path", proxy.NewReverseProxy(cfg.PostServiceURL))
-		admin.Any("/categories", proxy.NewReverseProxy(cfg.PostServiceURL))
-		admin.Any("/categories/*path", proxy.NewReverseProxy(cfg.PostServiceURL))
+		admin.Any("/categories", posts)
+		admin.Any("/categories/*path", posts)
+		users := proxy.NewReverseProxy(cfg.AuthServiceURL)
+		admin.GET("/users", users)
+		admin.PATCH("/users/:id/role", users)
 	}
 
 	return r

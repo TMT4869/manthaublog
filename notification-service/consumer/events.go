@@ -11,22 +11,6 @@ type PostEvent struct {
 	Reason   string `json:"reason"` // post.rejected only
 }
 
-type UserFollowedEvent struct {
-	EventID          string `json:"eventId"`
-	FollowerID       string `json:"followerId"`
-	FollowingID      string `json:"followingId"`
-	FollowerUsername string `json:"followerUsername"`
-}
-
-type CommentCreatedEvent struct {
-	EventID        string `json:"eventId"`
-	CommentID      string `json:"commentId"`
-	PostID         string `json:"postId"`
-	AuthorID       string `json:"authorId"` // commenter
-	ParentID       string `json:"parentId"`
-	ParentAuthorID string `json:"parentAuthorId"`
-}
-
 type EmailSendEvent struct {
 	To      string `json:"to"`
 	Subject string `json:"subject"`

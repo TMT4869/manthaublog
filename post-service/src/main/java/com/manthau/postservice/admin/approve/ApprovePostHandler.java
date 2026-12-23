@@ -9,6 +9,7 @@ import com.manthau.postservice.post.domain.PostCacheEvictor;
 import com.manthau.postservice.post.domain.PostRepository;
 import com.manthau.postservice.post.event.PostEventOutbox;
 import com.manthau.postservice.shared.exception.ConflictException;
+import com.manthau.postservice.shared.exception.ForbiddenException;
 import com.manthau.postservice.shared.exception.NotFoundException;
 import com.manthau.postservice.shared.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,9 @@ public class ApprovePostHandler {
             throw new ConflictException("Post is not pending review, or it changed since the reviewed version");
         }
         Post post = postRepository.findById(postId).orElseThrow();
+        if (!admin.isAdmin() && post.getAuthorId().equals(admin.userId())) {
+            throw new ForbiddenException("Editors cannot review their own post"); // rolls the decision back
+        }
 
         historyRepository.save(PostReviewHistory.builder()
                 .postId(postId)

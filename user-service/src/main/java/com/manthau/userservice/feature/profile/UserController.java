@@ -20,8 +20,7 @@ public class UserController {
 
     @GetMapping("/{username}")
     public ResponseEntity<UserProfileResponse> getPublicProfile(@PathVariable String username) {
-        UUID requesterId = UserPrincipal.currentId();
-        return ResponseEntity.ok(userService.getPublicProfile(username, requesterId));
+        return ResponseEntity.ok(userService.getPublicProfile(username));
     }
 
     // =================== USER (SIGNED IN) ===================

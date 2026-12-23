@@ -18,6 +18,7 @@ public class VerifyEmailService implements VerifyEmailUseCase {
 
     private final EmailVerificationPort emailVerificationPort;
     private final UserPort userPort;
+    private final RoleService roles;
 
     @Override
     @Transactional
@@ -31,5 +32,6 @@ public class VerifyEmailService implements VerifyEmailUseCase {
         user.setVerified(true);
         user.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
         userPort.save(user);
+        roles.promoteBootstrapAdmin(user);
     }
 }

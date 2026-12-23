@@ -50,14 +50,6 @@ public class UserProfile {
     @Column(length = 100)
     private String location;
 
-    @Column(name = "followers_count", nullable = false)
-    @Builder.Default
-    private int followersCount = 0;
-
-    @Column(name = "following_count", nullable = false)
-    @Builder.Default
-    private int followingCount = 0;
-
     @Column(name = "posts_count", nullable = false)
     @Builder.Default
     private int postsCount = 0;

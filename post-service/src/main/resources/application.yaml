@@ -14,6 +14,9 @@ spring:
     driver-class-name: org.postgresql.Driver
 
   jpa:
+    # Responses are completed with calls to other services; do not keep the session (and its
+    # database connection) until then.
+    open-in-view: false
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO:validate}
     show-sql: ${JPA_SHOW_SQL:false}
@@ -70,8 +73,6 @@ app:
 
   user-service:
     url: ${USER_SERVICE_URL:http://localhost:8082}
-    connect-timeout: 1s
-    read-timeout: 3s
 
   moderation:
     # Set to true once every admin client sends the reviewed version (docs/14-event-contract.md).
@@ -80,7 +81,6 @@ app:
   cache:
     post-ttl-minutes: 10
     trending-ttl-minutes: 5
-    feed-ttl-minutes: 2
     tags-popular-ttl-minutes: 30
     view-dedup-ttl-minutes: 30
     idempotency-ttl-hours: 24

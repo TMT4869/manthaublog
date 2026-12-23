@@ -1,8 +1,6 @@
 package com.manthau.userservice.shared.config;
 
 import org.springframework.amqp.core.*;
-import org.springframework.amqp.rabbit.connection.ConnectionFactory;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
@@ -17,7 +15,7 @@ public class RabbitMQConfig {
     // User exchange & queues
     public static final String USER_EXCHANGE        = "user.exchange";
     public static final String USER_REGISTERED_QUEUE = "user.registered.queue";
-    // user.followed is consumed by notification-service (queue notification.user.followed).
+    public static final String USER_ROLE_CHANGED_QUEUE = "user.role.changed.queue";
 
     // Post exchanges (consumed by this service)
     public static final String POST_APPROVED_EXCHANGE = "post.approved";
@@ -55,6 +53,13 @@ public class RabbitMQConfig {
     }
 
     @Bean
+    Queue userRoleChangedQueue() {
+        return QueueBuilder.durable(USER_ROLE_CHANGED_QUEUE)
+                .withArgument(KEY, DLX)
+                .build();
+    }
+
+    @Bean
     Queue postApprovedQueue() {
         return QueueBuilder.durable(POST_APPROVED_QUEUE)
                 .withArgument(KEY, DLX)
@@ -73,6 +78,11 @@ public class RabbitMQConfig {
     @Bean
     Binding userRegisteredBinding(Queue userRegisteredQueue, TopicExchange userExchange) {
         return BindingBuilder.bind(userRegisteredQueue).to(userExchange).with("user.registered");
+    }
+
+    @Bean
+    Binding userRoleChangedBinding(Queue userRoleChangedQueue, TopicExchange userExchange) {
+        return BindingBuilder.bind(userRoleChangedQueue).to(userExchange).with("user.role.changed");
     }
 
     @Bean
@@ -102,30 +112,10 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange);
     }
 
-    /**
-     * Queues that must exist before this service may publish, even while their consumers are down.
-     * Without them the broker confirms an event after routing it to the other queues only, and the
-     * missing consumer never sees it. Declared on every new connection, so a rebuilt broker is
-     * covered too. Source of truth: ops/rabbitmq/definitions.json (checked by TopologyContractTest).
-     */
-    @Bean
-    Declarables requiredSubscribers(TopicExchange userExchange) {
-        Queue followed = QueueBuilder.durable("notification.user.followed").withArgument(KEY, DLX).build();
-        return new Declarables(followed, BindingBuilder.bind(followed).to(userExchange).with("user.followed"));
-    }
-
     // --- Infrastructure ---
 
     @Bean
     MessageConverter messageConverter() {
         return new JacksonJsonMessageConverter();
-    }
-
-    @Bean
-    RabbitTemplate rabbitTemplate(ConnectionFactory connectionFactory, MessageConverter messageConverter) {
-        RabbitTemplate template = new RabbitTemplate(connectionFactory);
-        template.setMessageConverter(messageConverter);
-        template.setMandatory(true); // unroutable messages come back instead of vanishing
-        return template;
     }
 }

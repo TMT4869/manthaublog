@@ -18,11 +18,9 @@ type binding struct {
 }
 
 var (
-	qPostSubmitted  = binding{"notification.post.submitted", "post.submitted", "#"}
-	qPostApproved   = binding{"notification.post.approved", "post.approved", "#"}
-	qPostRejected   = binding{"notification.post.rejected", "post.rejected", "#"}
-	qUserFollowed   = binding{"notification.user.followed", "user.exchange", "user.followed"}
-	qCommentCreated = binding{"notification.comment.created", "comment.created", "#"}
+	qPostSubmitted = binding{"notification.post.submitted", "post.submitted", "#"}
+	qPostApproved  = binding{"notification.post.approved", "post.approved", "#"}
+	qPostRejected  = binding{"notification.post.rejected", "post.rejected", "#"}
 )
 
 func declareBinding(ch *amqp.Channel, b binding) error {

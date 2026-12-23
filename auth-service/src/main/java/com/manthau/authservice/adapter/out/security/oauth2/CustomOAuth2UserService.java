@@ -1,8 +1,7 @@
 package com.manthau.authservice.adapter.out.security.oauth2;
 
-import com.manthau.authservice.application.port.out.UserPort;
+import com.manthau.authservice.application.usecase.OAuthLoginService;
 import com.manthau.authservice.domain.enums.AuthProvider;
-import com.manthau.authservice.domain.enums.UserRole;
 import com.manthau.authservice.domain.model.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
@@ -11,15 +10,13 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
-    private final UserPort userPort;
+    private final OAuthLoginService logins;
 
     @Override
     public OAuth2User loadUser(OAuth2UserRequest request) throws OAuth2AuthenticationException {
@@ -45,24 +42,9 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
             throw new OAuth2AuthenticationException("Email not available from OAuth2 provider");
         }
 
-        User user = userPort.findByProviderAndProviderId(provider, providerId)
-                .orElseGet(() -> userPort.findByEmail(email)
-                        .orElseGet(() -> createUser(email, provider, providerId)));
+        User user = logins.login(provider, providerId, email, (String) attributes.get("name"));
 
         return new OAuth2UserPrincipal(user, attributes);
-    }
-
-    private User createUser(String email, AuthProvider provider, String providerId) {
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        return userPort.save(User.builder()
-                .email(email)
-                .provider(provider)
-                .providerId(providerId)
-                .verified(true)
-                .role(UserRole.USER)
-                .createdAt(now)
-                .updatedAt(now)
-                .build());
     }
 
     private String extractProviderId(AuthProvider provider, Map<String, Object> attributes) {

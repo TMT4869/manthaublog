@@ -1,15 +1,15 @@
 # manthaublog
 
-A microservices-based blog platform where users write posts, admins review and publish them, readers follow authors and receive real-time notifications.
+A microservices-based blog platform where invited authors write posts, editors review and publish them, and readers keep a private library.
 
 ## Features
 
 - OAuth2 login (Google, GitHub) and JWT-based session management
-- Blog post authoring with admin review/approval workflow
-- Threaded comments with emoji reactions
-- Author follow system with personalized feed
+- Four roles: reader, author, editor, administrator; administrators appoint authors and editors
+- Blog post authoring with review/approval workflow
+- Private bookmarks and reading history, shared by all devices of a reader
 - Full-text search with autocomplete suggestions
-- Real-time in-app notifications via WebSocket
+- Real-time in-app notifications of review decisions via WebSocket
 - Media uploads with automatic image resizing (thumbnail / medium / large)
 - Post view tracking and reading time analytics
 
@@ -18,7 +18,7 @@ A microservices-based blog platform where users write posts, admins review and p
 | Layer | Technology |
 |---|---|
 | API Gateway | Go + Gin |
-| Auth, User, Post, Comment, Search | Java 25 / Spring Boot 4 |
+| Auth, User, Post, Search | Java 25 / Spring Boot 4 |
 | Notification, Analytics, Media | Go + Gin |
 | Message broker | RabbitMQ |
 | Cache & Pub/Sub | Redis |
@@ -48,8 +48,8 @@ Each folder has a committed `.env` that only lists, as comments, the variables t
 Real values go in `.env.local` next to it (ignored by Git). Create the root one and one per service:
 
 ```bash
-for d in . api-gateway auth-service user-service post-service comment-service \
-         search-service notification-service analytics-service media-service; do
+for d in . api-gateway auth-service user-service post-service search-service \
+         notification-service analytics-service media-service; do
   grep -E '^#   [A-Z_]+=' "$d/.env" | sed 's/^#   //; s/   <- .*//' > "$d/.env.local"
 done
 ```
@@ -97,7 +97,6 @@ Docker Compose handles startup order automatically. Once all containers are heal
 | Auth Service | 8081 |
 | User Service | 8082 |
 | Post Service | 8083 |
-| Comment Service | 8084 |
 | Search Service | 8085 |
 | Notification Service | 8086 |
 | Analytics Service | 8087 |

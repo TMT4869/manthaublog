@@ -20,7 +20,7 @@ public class ListPostsHandler {
 
     @Transactional(readOnly = true)
     public Page<PostSummaryDto> handle(String language, UUID authorId, String categorySlug, int page, int size) {
-        PageRequest pageable = PageRequest.of(page, size, Sort.by(Post::getPublishedAt).descending());
+        PageRequest pageable = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100), Sort.by(Post::getPublishedAt).descending());
         return postRepository.findPublished(PostStatus.published, language, authorId, categorySlug, pageable)
                 .map(PostSummaryDto::from);
     }

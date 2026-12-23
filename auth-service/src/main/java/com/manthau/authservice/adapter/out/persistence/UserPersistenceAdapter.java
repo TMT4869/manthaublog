@@ -6,8 +6,11 @@ import com.manthau.authservice.application.port.out.UserPort;
 import com.manthau.authservice.domain.enums.AuthProvider;
 import com.manthau.authservice.domain.model.User;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -51,6 +54,12 @@ public class UserPersistenceAdapter implements UserPort {
     public User save(User user) {
         UserAuthEntity entity = toEntity(user);
         return toDomain(jpaRepository.save(entity));
+    }
+
+    @Override
+    public Page<User> search(String query, int page, int size) {
+        String escaped = query.toLowerCase(Locale.ROOT).replaceAll("[!%_]", "!$0");
+        return jpaRepository.search("%" + escaped + "%", PageRequest.of(page, size)).map(this::toDomain);
     }
 
     private User toDomain(UserAuthEntity e) {

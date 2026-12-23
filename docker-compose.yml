@@ -167,8 +167,6 @@ services:
         condition: service_started
       user-service:
         condition: service_started
-      comment-service:
-        condition: service_started
       search-service:
         condition: service_started
       notification-service:
@@ -233,28 +231,6 @@ services:
       LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
     ports:
       - "8083:8083"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-      rabbitmq-init:
-        condition: service_completed_successfully
-    restart: unless-stopped
-
-  comment-service:
-    build:
-      context: ./comment-service
-      dockerfile: Dockerfile.dev
-    env_file: ./comment-service/.env.local
-    environment:
-      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-}
-      POST_SERVICE_URL: http://post-service:8083
-      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
-    ports:
-      - "8084:8084"
     depends_on:
       postgres:
         condition: service_healthy

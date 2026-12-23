@@ -27,7 +27,7 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // Before "/api/posts/{slug}", which would match it too.
-                        .requestMatchers("/api/posts/feed").authenticated()
+                        .requestMatchers("/api/posts/mine").hasAnyRole("AUTHOR", "ADMIN")
                         .requestMatchers(HttpMethod.GET,
                                 "/api/posts", "/api/posts/{slug}",
                                 "/api/tags", "/api/tags/{slug}/posts",
@@ -36,7 +36,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/internal/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/info",
                                 "/actuator/metrics/outbox.oldest.pending.age").permitAll()
-                        .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
+                        // Everything that changes a post; the handlers also check who owns it.
+                        .requestMatchers("/api/posts/**").hasAnyRole("AUTHOR", "ADMIN")
+                        .requestMatchers("/api/admin/posts/**").hasAnyRole("EDITOR", "ADMIN")
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)

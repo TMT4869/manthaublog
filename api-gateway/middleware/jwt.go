@@ -1,11 +1,13 @@
 package middleware
 
 import (
+	"context"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"net/http"
 	"strings"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -56,41 +59,47 @@ func NewJWKCache(jwksURI string) *JWKCache {
 	}
 }
 
-func JWTMiddleware(jwkCache *JWKCache) gin.HandlerFunc {
+func JWTMiddleware(jwkCache *JWKCache, rdb *redis.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tokenStr := extractToken(c)
-		if tokenStr == "" {
-			c.AbortWithStatusJSON(401, gin.H{"error": "missing token"})
-			return
+		if authenticate(c, jwkCache, rdb) {
+			c.Next()
 		}
-		claims, err := validateJWT(tokenStr, jwkCache)
-		if err != nil {
-			c.AbortWithStatusJSON(401, gin.H{"error": errInvalidToken})
-			return
-		}
-		if claims.UserID == "" {
-			claims.UserID = claims.Subject
-		}
-		if claims.UserID == "" {
-			c.AbortWithStatusJSON(401, gin.H{"error": errInvalidToken})
-			return
-		}
-		c.Request.Header.Set("X-User-ID", claims.UserID)
-		c.Request.Header.Set("X-User-Role", claims.Role)
-		c.Set("role", claims.Role)
-		c.Next()
 	}
+}
+
+// authenticate verifies the bearer token and sets the identity headers, or aborts with 401.
+func authenticate(c *gin.Context, jwkCache *JWKCache, rdb *redis.Client) bool {
+	tokenStr := extractToken(c)
+	if tokenStr == "" {
+		c.AbortWithStatusJSON(401, gin.H{"error": "missing token"})
+		return false
+	}
+	claims, err := validateJWT(c, tokenStr, jwkCache, rdb)
+	if err != nil {
+		c.AbortWithStatusJSON(401, gin.H{"error": errInvalidToken})
+		return false
+	}
+	setIdentity(c, claims)
+	return true
+}
+
+func setIdentity(c *gin.Context, claims *Claims) {
+	c.Request.Header.Set("X-User-ID", claims.UserID)
+	c.Request.Header.Set("X-User-Role", claims.Role)
+	c.Set("role", claims.Role)
 }
 
 func extractToken(c *gin.Context) string {
 	auth := c.GetHeader("Authorization")
-	if after, ok :=strings.CutPrefix(auth, "Bearer "); ok  {
+	if after, ok := strings.CutPrefix(auth, "Bearer "); ok {
 		return after
 	}
 	return ""
 }
 
-func validateJWT(tokenStr string, jwkCache *JWKCache) (*Claims, error) {
+// validateJWT also refuses a token whose role was changed after it was issued: the client then
+// refreshes it and gets the current role.
+func validateJWT(ctx context.Context, tokenStr string, jwkCache *JWKCache, rdb *redis.Client) (*Claims, error) {
 	claims := &Claims{}
 	parser := jwt.NewParser(jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}))
 	token, err := parser.ParseWithClaims(tokenStr, claims, jwkCache.keyFunc)
@@ -100,7 +109,27 @@ func validateJWT(tokenStr string, jwkCache *JWKCache) (*Claims, error) {
 	if !token.Valid {
 		return nil, errors.New(errInvalidToken)
 	}
+	if claims.UserID == "" {
+		claims.UserID = claims.Subject
+	}
+	if claims.UserID == "" {
+		return nil, errors.New(errInvalidToken)
+	}
+	if role := currentRole(ctx, rdb, claims.UserID); role != "" && role != claims.Role {
+		return nil, errors.New("role changed since the token was issued")
+	}
 	return claims, nil
+}
+
+// currentRole is the role that auth-service recorded for a recently changed account, else "".
+// Without Redis the token's role counts until it expires (at most 15 minutes), so that a Redis
+// outage does not sign everybody out.
+func currentRole(ctx context.Context, rdb *redis.Client, userID string) string {
+	role, err := rdb.Get(ctx, "auth:role:"+userID).Result()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		log.Printf("role check skipped for user %s: %v", userID, err)
+	}
+	return role
 }
 
 func (c *JWKCache) keyFunc(token *jwt.Token) (interface{}, error) {

@@ -2,6 +2,8 @@ r"""Cross-service acceptance scenario for docs/13 (items 1-6) and docs/16 (deliv
 
 Usage (from manthaublog/; separate compose project, so your dev volumes are untouched):
   docker compose --env-file .env.local -p manthaublog-e2e up -d --build
+  python scripts/e2e/roles_flow.py
+  python scripts/e2e/library_flow.py
   python scripts/e2e/moderation_flow.py
   python scripts/e2e/media_flow.py
   docker compose --env-file .env.local -p manthaublog-e2e down -v
@@ -60,17 +62,17 @@ def wait(fn, timeout=40, step=1):
     return fn()
 
 
-def user(prefix, admin=False):
+def user(prefix, role="READER"):
     name = f"{prefix}_{uuid.uuid4().hex[:6]}"
     s, b, _ = http("POST", "/auth/register", {"username": name, "email": f"{name}@e2e.test",
                                               "password": "E2e-password-1", "displayName": name})
     assert s in (200, 201), (s, b)
-    psql("auth_db", f"UPDATE users_auth SET is_verified = true{', role = \'ADMIN\'' if admin else ''} WHERE username = '{name}'")
+    psql("auth_db", f"UPDATE users_auth SET is_verified = true, role = '{role}' WHERE username = '{name}'")
     s, b, _ = http("POST", "/auth/login", {"identifier": name, "password": "E2e-password-1"})
     assert s == 200, (s, b)
     uid = psql("auth_db", f"SELECT id FROM users_auth WHERE username = '{name}'")
     wait(lambda: psql("user_db", f"SELECT 1 FROM user_profiles WHERE id = '{uid}'"))
-    return {"name": name, "id": uid, "token": b["accessToken"]}
+    return {"name": name, "id": uid, "token": b["accessToken"], "refresh": b["refreshToken"]}
 
 
 def new_post(author, category, title):
@@ -113,20 +115,13 @@ def linked(user_id, typ, pid):
     return int(mongo(f'db.notifications.countDocuments({{user_id:"{user_id}", type:"{typ}", link:/{slug}/}})') or 0)
 
 
-def feed(u):
-    s, b, _ = http("GET", "/api/posts/feed?page=0&size=50", token=u["token"])
-    return [p["id"] for p in b["content"]] if s == 200 else s
-
-
 def publish(exchange, key, payload):
     compose("exec", "-T", "rabbitmq", "sh", "-c",
             'rabbitmqadmin -u "$RABBITMQ_DEFAULT_USER" -p "$RABBITMQ_DEFAULT_PASS" publish '
             f"exchange={exchange} routing_key={key} properties='{{\"content_type\":\"application/json\"}}' payload='{json.dumps(payload)}'")
 
 
-def delivery_scenarios(admin, author, followers, category):
-    reader, author2 = followers[0], user("author2")
-
+def delivery_scenarios(admin, author, category):
     # ---- docs/16 item 2: the decision is bound to the version the admin read ----
     title = "E2E stale " + uuid.uuid4().hex[:6]
     pid = new_post(author, category, title)
@@ -148,22 +143,10 @@ def delivery_scenarios(admin, author, followers, category):
     s = approve(admin, pid, version(admin, pid))
     check("approve of the current version works", s < 300, str(s))
 
-    # ---- item 1: feed ----
-    other = new_post(author2, category, "E2E other author " + uuid.uuid4().hex[:6])
-    approve(admin, other)
-    got = feed(reader)
-    check("feed has followed author, not others", isinstance(got, list) and pid in got and other not in got, str(got)[:80])
-    check("feed of someone following nobody is empty", feed(author2) == [], str(feed(author2))[:80])
-    http("POST", f"/api/users/{author2['name']}/follow", None, reader["token"])
-    check("feed follows follow", other in feed(reader))
-    http("DELETE", f"/api/users/{author2['name']}/follow", None, reader["token"])
-    check("feed follows unfollow", other not in feed(reader))
     check("posts_count caught up before the outage", wait(lambda: posts_count(author["id"]) == 4, timeout=60), str(posts_count(author["id"])))
-    compose("stop", "user-service")
-    s = feed(reader)
-    check("feed with user-service down is 503, not empty", s == 503, str(s)[:80])
 
     # ---- item 4: approve and archive wait in two queues and race when the consumer comes back ----
+    compose("stop", "user-service")
     base = posts_count(author["id"])
     moved = []
     for _ in range(3):
@@ -205,48 +188,31 @@ def delivery_scenarios(admin, author, followers, category):
     wait(lambda: psql("post_db", "SELECT count(*) FROM outbox_events WHERE published_at IS NULL") == "0")
     compose("up", "--no-deps", "rabbitmq-init")  # again, now with messages waiting
     compose("start", "notification-service")
-    check("late notification-service still notifies everyone",
-          wait(lambda: linked(reader["id"], "new_post", p) == 1 and linked(author["id"], "post_approved", p) == 1, timeout=60))
+    check("late notification-service still notifies the author",
+          wait(lambda: linked(author["id"], "post_approved", p) == 1, timeout=60))
     time.sleep(4)
-    check("... exactly once", [linked(f["id"], "new_post", p) for f in followers] == [1, 1, 1])
+    check("... exactly once", linked(author["id"], "post_approved", p) == 1)
 
-    # ---- items 8 and 9: comments ----
-    draft = http("POST", "/api/posts", {"title": "E2E d " + uuid.uuid4().hex[:6], "content": "x " * 50,
-                                        "categorySlug": category, "language": "en"}, author["token"])[1]["id"]
-    s = http("POST", "/api/comments", {"postId": draft, "content": "hi"}, reader["token"])[0]
-    check("comment on a draft -> 404", s == 404, str(s))
-    roots = [http("POST", "/api/comments", {"postId": p, "content": f"c{i}"}, reader["token"])[1]["id"] for i in range(3)]
-    http("POST", "/api/comments", {"postId": p, "parentId": roots[0], "content": "reply"}, author["token"])
-    _, page, _ = http("GET", f"/api/comments?postId={p}&limit=2", token=reader["token"])
-    _, rest, _ = http("GET", f"/api/comments?postId={p}&limit=2&cursor={page['nextCursor']}", token=reader["token"])
-    _, replies, _ = http("GET", f"/api/comments/{roots[0]}/replies", token=reader["token"])
-    check("comments are paged, replies on demand", [c["id"] for c in page["items"] + rest["items"]] == roots
-          and rest["nextCursor"] is None and page["items"][0]["replyCount"] == 1 and len(replies["items"]) == 1)
-    _, tree, _ = http("GET", f"/api/comments?postId={p}", token=reader["token"])
-    check("old comments response unchanged", isinstance(tree, list) and len(tree) == 3 and len(tree[0]["replies"]) == 1)
-    compose("stop", "post-service")
-    s = http("POST", "/api/comments", {"postId": p, "content": "hi"}, reader["token"])[0]
-    check("comment with post-service down -> 503", s == 503, str(s))
-    compose("start", "post-service")
-    wait(lambda: http("GET", "/api/posts")[0] == 200, timeout=120, step=2)
-
-    # ---- item 6: register, follow and comment while the broker is down ----
-    fresh = user("fresh")
+    # ---- item 6: register while the broker is down ----
     compose("stop", "rabbitmq")
     name = "down_" + uuid.uuid4().hex[:6]
-    s1 = http("POST", "/auth/register", {"username": name, "email": f"{name}@e2e.test", "password": "E2e-password-1",
-                                         "displayName": name})[0]
-    s2 = http("POST", f"/api/users/{author2['name']}/follow", None, fresh["token"])[0]
-    s3, c, _ = http("POST", "/api/comments", {"postId": p, "content": "while down"}, fresh["token"])
-    check("register, follow, comment succeed with broker down", max(s1, s2, s3) < 300, f"{s1} {s2} {s3}")
+    s = http("POST", "/auth/register", {"username": name, "email": f"{name}@e2e.test", "password": "E2e-password-1",
+                                        "displayName": name})[0]
+    check("register succeeds with broker down", s < 300, str(s))
     compose("start", "rabbitmq")
     uid = psql("auth_db", f"SELECT id FROM users_auth WHERE username = '{name}'")
     check("profile created after recovery",
           wait(lambda: psql("user_db", f"SELECT count(*) FROM user_profiles WHERE id = '{uid}'") == "1", timeout=120, step=3))
-    check("followed user notified once", wait(lambda: notif_count(author2["id"], "new_follower") == 1, timeout=120, step=3)
-          or notif_count(author2["id"], "new_follower"), str(mongo(f'db.notifications.distinct("type", {{user_id:"{author2["id"]}"}})')))
-    eid = psql("comment_db", f"SELECT id FROM outbox_events WHERE aggregate_id = '{c['id']}'")
-    check("comment notified once", wait(lambda: mongo(f'db.notifications.countDocuments({{event_id:"{eid}"}})') == "1", timeout=60, step=3))
+
+    # ---- docs/19 step 3: the community features are gone ----
+    gone = [http(m, path, {} if m == "POST" else None, author["token"])[0] for m, path in [
+        ("GET", "/api/posts/feed"), ("GET", f"/api/comments?postId={p}"), ("POST", "/api/comments"), ("POST", "/api/reactions"),
+        ("POST", f"/api/users/{author['name']}/follow"), ("GET", f"/api/users/{author['name']}/followers")]]
+    check("old community APIs answer 404", gone == [404] * 6, str(gone))
+    queues = compose("exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "list_queues", "name")
+    exchanges = compose("exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "list_exchanges", "name")
+    check("the restarted broker has no comment or follow queues",
+          "notification.post.approved" in queues and "comment" not in queues + exchanges and "followed" not in queues, queues.replace("\n", " "))
 
     # ---- tracing: one approval from the gateway to every consumer ----
     p = new_post(author, category, "E2E trace " + uuid.uuid4().hex[:6])
@@ -268,12 +234,9 @@ def delivery_scenarios(admin, author, followers, category):
 
 
 def main():
-    admin = user("admin", admin=True)
-    author = user("author")
-    followers = [user(f"fol{i}") for i in range(3)]
-    for f in followers:
-        s, b, _ = http("POST", f"/api/users/{author['name']}/follow", None, f["token"])
-        assert s == 200, (s, b)
+    admin = user("admin", "ADMIN")
+    author = user("author", "AUTHOR")
+    reader = user("reader")
 
     s, b, _ = http("POST", "/api/admin/categories", {"name": "E2E " + uuid.uuid4().hex[:4]}, admin["token"])
     assert s in (200, 201), (s, b)
@@ -319,9 +282,6 @@ def main():
     check("post published", st == "published", st)
     check("search indexed approved post", wait(lambda: search_hit(title1), timeout=60, step=2))
     check("author posts_count = 2 (two approved posts)", wait(lambda: posts_count(author["id"]) == 2), str(posts_count(author["id"])))
-    for f in followers:
-        check(f"follower {f['name']} got exactly one new_post for post 1",
-              wait(lambda: int(mongo(f'db.notifications.countDocuments({{user_id:"{f["id"]}", type:"new_post", link:/{psql("post_db", f"SELECT slug FROM posts WHERE id = \'{pid}\'")}/}})') or 0) == 1))
     check("author got post_approved notifications", wait(lambda: notif_count(author["id"], "post_approved") == 2))
 
     # ---- 5: duplicate delivery (re-send the same outbox rows with the same eventId) ----
@@ -329,9 +289,8 @@ def main():
     wait(lambda: psql("post_db", "SELECT count(*) FROM outbox_events WHERE published_at IS NULL") == "0")
     time.sleep(8)
     check("duplicate delivery: posts_count unchanged", posts_count(author["id"]) == 2, str(posts_count(author["id"])))
-    check("duplicate delivery: followers still 1 notif each",
-          all(notif_count(f["id"], "new_post") == 2 for f in followers),  # 2 = post1 + post2
-          str([notif_count(f["id"], "new_post") for f in followers]))
+    check("duplicate delivery: author still notified once per post", notif_count(author["id"], "post_approved") == 2)
+    check("readers are not notified", mongo(f'db.notifications.countDocuments({{user_id:"{reader["id"]}"}})') == "0")
     check("duplicate delivery: search still has post", search_hit(title1))
 
     # ---- 1: view tracking -> analytics -> view_count ----
@@ -359,10 +318,10 @@ def main():
     # draft still protected
     s, b, _ = http("POST", "/api/posts", {"title": "E2E draft " + uuid.uuid4().hex[:6], "content": "x " * 50,
                                           "categorySlug": category, "language": "en"}, author["token"])
-    s, _, _ = http("GET", f"/api/posts/{b['slug']}", token=followers[0]["token"])
+    s, _, _ = http("GET", f"/api/posts/{b['slug']}", token=reader["token"])
     check("draft blocked for non-owner", s == 403, str(s))
 
-    delivery_scenarios(admin, author, followers, category)
+    delivery_scenarios(admin, author, category)
 
     if os.environ.get("INTERNAL_API_TOKEN"):  # everything above already proves the services send it
         for port, path in [(8081, "/internal/users/admins"), (8082, f"/api/internal/users/{author['id']}"),

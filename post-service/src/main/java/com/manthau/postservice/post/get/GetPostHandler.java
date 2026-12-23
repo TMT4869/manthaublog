@@ -29,10 +29,8 @@ public class GetPostHandler {
 
         // Access control stays on the main read path.
         UserPrincipal user = UserPrincipal.current();
-        if (post.getStatus() != PostStatus.published) {
-            if (user == null || (!post.getAuthorId().equals(user.userId()) && !user.isAdmin())) {
-                throw new ForbiddenException("Access denied");
-            }
+        if (post.getStatus() != PostStatus.published && !mayPreview(user, post)) {
+            throw new ForbiddenException("Access denied");
         }
 
         PostDetailDto dto = PostDetailDto.from(post);
@@ -48,9 +46,16 @@ public class GetPostHandler {
         return dto;
     }
 
+    private static boolean mayPreview(UserPrincipal user, Post post) {
+        return user != null && (post.getAuthorId().equals(user.userId()) || user.isAdmin()
+                || (user.canReview() && post.getStatus() == PostStatus.pending_review));
+    }
+
     static String ipHash(HttpServletRequest request) {
         try {
-            String ip = request.getRemoteAddr();
+            // The gateway sets X-Real-IP; the remote address is the gateway itself.
+            String realIp = request.getHeader("X-Real-IP");
+            String ip = realIp != null ? realIp : request.getRemoteAddr();
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(ip.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(hash).substring(0, 16);
         } catch (Exception e) {

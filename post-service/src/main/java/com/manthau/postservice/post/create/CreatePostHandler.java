@@ -64,7 +64,8 @@ public class CreatePostHandler {
         String base = SlugUtils.slugify(title);
         String slug = base;
         int suffix = 1;
-        while (postRepository.existsBySlug(slug)) {
+        // "mine" is a route under /api/posts, so no post may take it.
+        while (postRepository.existsBySlug(slug) || slug.equals("mine")) {
             slug = base + "-" + suffix++;
         }
         return slug;

@@ -5,7 +5,7 @@ monitoring agent can alert on it.
 """
 import argparse, json, os, subprocess, sys, urllib.request
 
-OUTBOX = {"auth": 8081, "user": 8082, "post": 8083, "comment": 8084}
+OUTBOX = {"auth": 8081, "post": 8083}
 
 
 def get(url):

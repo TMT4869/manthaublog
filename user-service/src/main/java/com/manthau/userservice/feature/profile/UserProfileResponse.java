@@ -18,9 +18,6 @@ public class UserProfileResponse {
     private String avatarUrl;
     private String website;
     private String location;
-    private int followersCount;
-    private int followingCount;
     private int postsCount;
-    private Boolean isFollowing;
     private LocalDateTime createdAt;
 }

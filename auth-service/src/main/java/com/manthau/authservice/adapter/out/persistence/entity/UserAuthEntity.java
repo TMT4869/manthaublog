@@ -7,6 +7,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -14,6 +15,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "users_auth")
+@DynamicUpdate // write only changed columns: verifying an email must not restore an old role
 @Data
 @Builder
 @NoArgsConstructor
@@ -47,7 +49,7 @@ public class UserAuthEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
-    private UserRole role = UserRole.USER;
+    private UserRole role = UserRole.READER;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

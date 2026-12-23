@@ -16,7 +16,7 @@ public class TagPostsHandler {
 
     @Transactional(readOnly = true)
     public Page<PostSummaryDto> handle(String tagSlug, int page, int size) {
-        return postRepository.findByTagSlug(tagSlug, PageRequest.of(page, size))
+        return postRepository.findByTagSlug(tagSlug, PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100)))
                 .map(PostSummaryDto::from);
     }
 }

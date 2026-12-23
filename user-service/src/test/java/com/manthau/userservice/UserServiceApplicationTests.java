@@ -6,9 +6,7 @@ import org.springframework.context.annotation.Import;
 import org.testcontainers.junit.jupiter.EnabledIfDockerAvailable;
 
 /** Migrations run from scratch, entities match the schema (ddl-auto=validate), all beans start. */
-@SpringBootTest(properties = {
-        "app.outbox.poll-interval-ms=3600000" // tests publish explicitly
-})
+@SpringBootTest
 @Import(Containers.class)
 @EnabledIfDockerAvailable
 class UserServiceApplicationTests {

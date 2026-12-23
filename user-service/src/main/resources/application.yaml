@@ -34,9 +34,6 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASS:guest}
-    # Outbox publisher waits for broker confirms and detects unroutable messages.
-    publisher-confirm-type: correlated
-    publisher-returns: true
     connection-timeout: ${RABBITMQ_CONNECTION_TIMEOUT:3s}
     listener:
       simple:
@@ -67,10 +64,6 @@ app:
   internal-api:
     # Shared secret for service-to-service calls; blank turns the check off
     token: ${INTERNAL_API_TOKEN:}
-  outbox:
-    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
-    batch-size: 100
-    confirm-timeout-ms: 5000
   post-service:
     url: ${POST_SERVICE_URL:http://localhost:8083}
     connect-timeout: 1s

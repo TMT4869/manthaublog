@@ -48,8 +48,6 @@ func (c *Consumer) Start() {
 		{qPostSubmitted, c.handlers.PostSubmitted},
 		{qPostApproved, c.handlers.PostApproved},
 		{qPostRejected, c.handlers.PostRejected},
-		{qUserFollowed, c.handlers.UserFollowed},
-		{qCommentCreated, c.handlers.CommentCreated},
 	} {
 		go c.consume(q.b.queue, func(ch *amqp.Channel) error { return declareBinding(ch, q.b) }, q.handle, mq.DefaultMaxRetries)
 	}

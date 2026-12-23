@@ -48,7 +48,7 @@ def keys(filename):
 
 
 def main():
-    u = user("media")
+    u = user("media", "AUTHOR")
     uid = json.loads(base64.urlsafe_b64decode(u["token"].split(".")[1] + "==="))["sub"]
 
     # 1. normal upload -> original + 3 variants

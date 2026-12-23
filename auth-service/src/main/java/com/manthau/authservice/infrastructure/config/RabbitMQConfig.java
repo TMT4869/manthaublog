@@ -36,7 +36,8 @@ public class RabbitMQConfig {
     Declarables requiredSubscribers(TopicExchange userRegisteredExchange) {
         return new Declarables(Stream.of(
                 deadLetter(),
-                subscriber("user.registered.queue", userRegisteredExchange, "user.registered")
+                subscriber("user.registered.queue", userRegisteredExchange, "user.registered"),
+                subscriber("user.role.changed.queue", userRegisteredExchange, "user.role.changed")
         ).flatMap(List::stream).toList());
     }
 

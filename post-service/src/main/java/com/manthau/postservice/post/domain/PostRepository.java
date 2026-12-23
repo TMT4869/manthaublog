@@ -19,6 +19,8 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
 
     Page<Post> findByStatus(PostStatus status, Pageable pageable);
 
+    Page<Post> findByAuthorIdAndStatusNot(UUID authorId, PostStatus status, Pageable pageable);
+
     Page<Post> findByStatusAndLanguage(PostStatus status, String language, Pageable pageable);
 
     @Query("SELECT p FROM Post p WHERE p.status = :status AND (:language IS NULL OR p.language = :language) AND (:authorId IS NULL OR p.authorId = :authorId) AND (:categorySlug IS NULL OR p.category.slug = :categorySlug)")
@@ -31,22 +33,6 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
     Page<Post> findByCategorySlug(String categorySlug, PostStatus status, Pageable pageable);
 
     boolean existsByCategorySlug(String categorySlug);
-
-    /**
-     * Published posts of the given authors, newest first. {@code authorIds} is a PostgreSQL array
-     * literal ({@code {id1,id2}}): one bind parameter however many authors are followed.
-     */
-    @Query(value = """
-            SELECT * FROM posts
-            WHERE author_id = ANY (CAST(:authorIds AS uuid[])) AND status = 'published'
-            ORDER BY published_at DESC, id DESC
-            """,
-            countQuery = """
-            SELECT count(*) FROM posts
-            WHERE author_id = ANY (CAST(:authorIds AS uuid[])) AND status = 'published'
-            """,
-            nativeQuery = true)
-    Page<Post> findFeedForAuthors(@Param("authorIds") String authorIds, Pageable pageable);
 
     @Query("""
             SELECT new com.manthau.postservice.post.domain.PublicationState(p.id, p.authorId, p.status, p.version)

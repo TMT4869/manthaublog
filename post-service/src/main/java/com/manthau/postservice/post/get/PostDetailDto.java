@@ -1,6 +1,7 @@
 package com.manthau.postservice.post.get;
 
 import com.manthau.postservice.category.dto.CategorySummaryDto;
+import com.manthau.postservice.post.decorate.PostAuthorDto;
 import com.manthau.postservice.post.domain.Post;
 import com.manthau.postservice.post.domain.PostStatus;
 
@@ -28,8 +29,17 @@ public record PostDetailDto(
         List<String> tags,
         Instant publishedAt,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        // Owned by user-service; filled in just before the response is written.
+        PostAuthorDto author
 ) {
+    public PostDetailDto with(PostAuthorDto author) {
+        return new PostDetailDto(
+                id, version, authorId, title, slug, content, contentHtml, excerpt, coverImageUrl,
+                language, toc, status, readingTimeMinutes, viewCount, category, tags,
+                publishedAt, createdAt, updatedAt, author);
+    }
+
     public static PostDetailDto from(Post post) {
         List<String> tags = post.getPostTags().stream()
                 .map(pt -> pt.getTag().getName())
@@ -41,7 +51,8 @@ public record PostDetailDto(
                 post.getCoverImageUrl(), post.getLanguage(), post.getToc(),
                 post.getStatus(), post.getReadingTimeMinutes(), post.getViewCount(),
                 CategorySummaryDto.from(post.getCategory()), tags,
-                post.getPublishedAt(), post.getCreatedAt(), post.getUpdatedAt()
+                post.getPublishedAt(), post.getCreatedAt(), post.getUpdatedAt(),
+                null
         );
     }
 }

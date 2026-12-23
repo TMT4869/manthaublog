@@ -29,7 +29,6 @@ import static org.mockito.Mockito.*;
 
 /** docs/16 item 4 on a real PostgreSQL: posts_count under reordering, duplicates and backfill. */
 @SpringBootTest(properties = {
-        "app.outbox.poll-interval-ms=3600000",
         "app.posts-count.initial-delay-ms=3600000" // the tests run the backfill themselves
 })
 @Import(Containers.class)

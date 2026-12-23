@@ -24,7 +24,7 @@ public class User {
     private boolean verified = false;
 
     @Builder.Default
-    private UserRole role = UserRole.USER;
+    private UserRole role = UserRole.READER;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

@@ -7,8 +7,7 @@
     {"name": "post.archived", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
     {"name": "post.view.tracked", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
     {"name": "analytics.events", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
-    {"name": "user.exchange", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
-    {"name": "comment.created", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {}}
+    {"name": "user.exchange", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {}}
   ],
   "queues": [
     {"name": "dlq.messages", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
@@ -23,16 +22,13 @@
     {"name": "analytics.post-view-tracked", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
     {"name": "post-service.view.count.updated", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
     {"name": "user.registered.queue", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "dlx.exchange"}},
-    {"name": "notification.user.followed", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "dlx.exchange"}},
-    {"name": "notification.comment.created", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "dlx.exchange"}},
+    {"name": "user.role.changed.queue", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "dlx.exchange"}},
     {"name": "media.process", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
     {"name": "email.send", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
     {"name": "newsletter.send", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
     {"name": "notification.post.submitted.retry", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": "notification.post.submitted"}},
     {"name": "notification.post.approved.retry", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": "notification.post.approved"}},
     {"name": "notification.post.rejected.retry", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": "notification.post.rejected"}},
-    {"name": "notification.user.followed.retry", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": "notification.user.followed"}},
-    {"name": "notification.comment.created.retry", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": "notification.comment.created"}},
     {"name": "media.process.retry", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": "media.process"}},
     {"name": "email.send.retry", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": "email.send"}},
     {"name": "newsletter.send.retry", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": "newsletter.send"}}
@@ -50,8 +46,7 @@
     {"source": "post.view.tracked", "vhost": "/", "destination": "analytics.post-view-tracked", "destination_type": "queue", "routing_key": "#", "arguments": {}},
     {"source": "analytics.events", "vhost": "/", "destination": "post-service.view.count.updated", "destination_type": "queue", "routing_key": "view.count.updated", "arguments": {}},
     {"source": "user.exchange", "vhost": "/", "destination": "user.registered.queue", "destination_type": "queue", "routing_key": "user.registered", "arguments": {}},
-    {"source": "user.exchange", "vhost": "/", "destination": "notification.user.followed", "destination_type": "queue", "routing_key": "user.followed", "arguments": {}},
-    {"source": "comment.created", "vhost": "/", "destination": "notification.comment.created", "destination_type": "queue", "routing_key": "#", "arguments": {}}
+    {"source": "user.exchange", "vhost": "/", "destination": "user.role.changed.queue", "destination_type": "queue", "routing_key": "user.role.changed", "arguments": {}}
   ],
   "policies": [
     {"vhost": "/", "name": "dead-letter-legacy-queues", "apply-to": "queues", "priority": 0, "pattern": "^(media\\.process|email\\.send|newsletter\\.send|analytics\\.post-view-tracked|post-service\\.view\\.count\\.updated)$", "definition": {"dead-letter-exchange": "dlx.exchange"}}

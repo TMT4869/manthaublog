@@ -170,6 +170,7 @@ func apiDelete(t *testing.T, r http.Handler) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodDelete, "/api/media/"+file, nil)
 	req.Header.Set("X-User-ID", user)
+	req.Header.Set("X-User-Role", "AUTHOR")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	if w.Code != 200 {
