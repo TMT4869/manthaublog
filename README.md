@@ -6,7 +6,8 @@ A microservices-based blog platform where invited authors write posts, editors r
 
 - OAuth2 login (Google, GitHub) and JWT-based session management
 - Four roles: reader, author, editor, administrator; administrators appoint authors and editors
-- Blog post authoring with review/approval workflow
+- Blog post authoring with review/approval workflow, categories and tags
+- Public author pages with monthly statistics and a ranking by returning readers
 - Private bookmarks and reading history, shared by all devices of a reader
 - Full-text search with autocomplete suggestions
 - Real-time in-app notifications of review decisions via WebSocket
@@ -87,7 +88,17 @@ is manual, preserves the old volume, and requires a media maintenance window.
 docker compose --env-file .env.local up --build
 ```
 
-Docker Compose handles startup order automatically. Once all containers are healthy, the API Gateway is available at `http://localhost:8080`.
+Docker Compose handles startup order automatically. Once all containers are healthy, the API Gateway is available at `http://localhost:8080`. The website itself is the separate `manthaublog-fe` project.
+
+### 4. Appoint the first administrator
+
+Every new account is a reader. Set `BOOTSTRAP_ADMIN_EMAIL` in `auth-service/.env.local` to your own address, register with it and open the link in the verification email (or sign in with Google/GitHub): the account becomes `ADMIN` as long as there is no administrator yet. Do this before opening the site to others. Appoint authors, editors and further administrators on `/admin/users`; do not edit roles in the database, other services learn about them from events.
+
+An author needs at least one category to write in: create it on `/admin/categories`.
+
+### On a server
+
+Expose only the gateway and the website. Ports 8081–8088 trust the identity headers set by the gateway. A reverse proxy in front must set `X-Forwarded-For`, and `TRUSTED_PROXIES` of the gateway must cover its address (the default covers private networks); otherwise all visitors share one rate limit.
 
 ## Service Ports
 
@@ -110,8 +121,19 @@ media-service. Bootstrap creates the bucket and grants anonymous `GetObject` onl
 listing, writing and deleting remain authenticated. Single-node/single-drive is
 not HA and cannot be expanded in place into a multi-drive pool.
 
-## Storage Validation
+## Tests
 
-From `media-service`, run `go test ./...` and `go build ./...`. The RustFS
-integration suite is opt-in and creates/deletes only uniquely named test buckets;
-see the [runbook](ops/storage/README.md#validation). No test migrates the real media bucket.
+```bash
+(cd post-service && ./mvnw test)      # likewise auth, user, search; needs Docker for Testcontainers
+(cd api-gateway && go test ./...)     # likewise notification, analytics, media
+```
+
+Some Go tests are skipped unless they are given a throwaway server. Use one broker per module, the queue names are the same:
+
+| Variable | Module | Server |
+|---|---|---|
+| `TEST_DATABASE_URL` | analytics-service | PostgreSQL 16 |
+| `TEST_RABBITMQ_URL` | notification-service, media-service | RabbitMQ 3 |
+| `RUSTFS_TEST_ENDPOINT`, `RUSTFS_TEST_ACCESS_KEY`, `RUSTFS_TEST_SECRET_KEY` | media-service | RustFS, see the [runbook](ops/storage/README.md#validation) |
+
+End-to-end scenarios run through the gateway on a separate Compose project, so development data is untouched. The ports are the same: stop the development stack first. The commands are at the top of [moderation_flow.py](scripts/e2e/moderation_flow.py). Leave a minute between two scenarios, because the gateway allows 100 requests a minute per address.

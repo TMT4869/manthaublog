@@ -21,6 +21,7 @@ import java.util.UUID;
 public class PostEventConsumer {
 
     private final PostIndexService indexService;
+    private final AuthorNameService authorNames;
 
     @RabbitListener(queues = RabbitMQConfig.POST_APPROVED_QUEUE)
     public void onPostApproved(Map<String, Object> event) {
@@ -35,6 +36,12 @@ public class PostEventConsumer {
     @RabbitListener(queues = RabbitMQConfig.POST_ARCHIVED_QUEUE)
     public void onPostArchived(Map<String, Object> event) {
         reconcile("post.archived", event);
+    }
+
+    /** Same idea for a renamed author: the event only says whose name to read again. */
+    @RabbitListener(queues = RabbitMQConfig.PROFILE_UPDATED_QUEUE)
+    public void onProfileUpdated(Map<String, Object> event) {
+        authorNames.refresh(UUID.fromString(String.valueOf(event.get("userId"))).toString());
     }
 
     private void reconcile(String type, Map<String, Object> event) {

@@ -1,15 +1,18 @@
 package com.manthau.userservice.feature.profile;
 
 import com.manthau.userservice.feature.postscount.PostsCountService;
-import com.manthau.userservice.shared.cache.CacheService;
+import com.manthau.userservice.shared.exception.AccessDeniedException;
 import com.manthau.userservice.shared.exception.DisplayNameAlreadyExistsException;
 import com.manthau.userservice.shared.exception.UserNotFoundException;
+import com.manthau.userservice.shared.outbox.OutboxWriter;
+import com.manthau.userservice.shared.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -19,7 +22,7 @@ public class UserService {
 
     private final UserProfileRepository userProfileRepository;
     private final UserProfileMapper userProfileMapper;
-    private final CacheService cacheService;
+    private final OutboxWriter outbox;
     private final NameTagGenerator nameTagGenerator;
     private final PostsCountService postsCount;
 
@@ -27,22 +30,6 @@ public class UserService {
 
     // =================== READ ===================
 
-    // Public profile - cache-aside pattern
-    public UserProfileResponse getPublicProfile(String username) {
-        UserProfileResponse cached = cacheService.getProfile(username);
-        if (cached != null) {
-            log.debug("Cache hit for profile: {}", username);
-            return cached;
-        }
-
-        UserProfileResponse response = userProfileRepository.findByUsername(username)
-                .map(userProfileMapper::toResponse)
-                .orElseThrow(() -> new UserNotFoundException(username));
-        cacheService.setProfile(username, response);
-        return response;
-    }
-
-    // Own profile - always read from the database, not the cache.
     public UserProfileResponse getMyProfile(UUID userId) {
         UserProfile profile = userProfileRepository.findById(userId)
                 .orElseThrow(() -> new UserNotFoundException(userId.toString()));
@@ -53,17 +40,23 @@ public class UserService {
 
     // =================== UPDATE ===================
 
+    /** Takes effect on the author page at once. Readers and editors have no such page, only a name. */
     @Transactional
-    public UserProfileResponse updateProfile(UUID userId, UpdateProfileRequest request) {
-        UserProfile profile = findActiveUserOrThrow(userId);
+    public UserProfileResponse updateProfile(UserPrincipal user, UpdateProfileRequest request) {
+        if (request.hasAuthorPageFields() && !user.canWrite()) {
+            throw new AccessDeniedException("Only authors have a public profile");
+        }
+        UserProfile profile = findActiveUserOrThrow(user.userId());
+        String oldName = profile.getFullDisplayName();
 
         updateDisplayName(profile, request);
         userProfileMapper.updateEntity(profile, request);
         userProfileRepository.save(profile);
 
-        // Invalidate the cache after updating the profile.
-        cacheService.evictProfile(profile.getUsername());
-
+        if (!profile.getFullDisplayName().equals(oldName)) {
+            // No values: consumers read the current profile, so late or repeated events do no harm.
+            outbox.append("user", profile.getId(), "user.profile.updated", Map.of("userId", profile.getId().toString()));
+        }
         return userProfileMapper.toResponse(profile);
     }
 
@@ -77,8 +70,6 @@ public class UserService {
         // Soft delete - change the status instead of deleting the row.
         profile.setStatus(UserStatus.DELETED);
         userProfileRepository.save(profile);
-
-        cacheService.evictProfile(profile.getUsername());
         log.info("User deleted (soft): {}", profile.getUsername());
     }
 
@@ -89,8 +80,6 @@ public class UserService {
         UserProfile profile = findActiveUserOrThrow(userId);
         profile.setStatus(UserStatus.BANNED);
         userProfileRepository.save(profile);
-
-        cacheService.evictProfile(profile.getUsername());
         log.info("User banned: {}", profile.getUsername());
     }
 

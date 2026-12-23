@@ -13,7 +13,7 @@ func TestPostViewEventMatchesContractSample(t *testing.T) {
 		t.Skip("repository root not available")
 	}
 	var e PostViewEvent
-	if err := json.Unmarshal(raw, &e); err != nil || e.PostID == "" || e.IPHash == nil || e.Referrer == nil || e.ViewerID != nil {
+	if err := json.Unmarshal(raw, &e); err != nil || !e.complete() || e.IPHash == nil || e.Referrer == nil || e.ViewerID != nil {
 		t.Fatalf("%+v %v", e, err)
 	}
 }

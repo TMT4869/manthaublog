@@ -19,10 +19,14 @@ public class RabbitMQConfig {
     public static final String POST_REJECTED_EXCHANGE = "post.rejected";
     public static final String POST_ARCHIVED_EXCHANGE = "post.archived";
 
+    // Published by user-service
+    public static final String USER_EXCHANGE = "user.exchange";
+
     // Queues (consumed by search-service)
     public static final String POST_APPROVED_QUEUE = "search.post.approved.queue";
     public static final String POST_REJECTED_QUEUE = "search.post.rejected.queue";
     public static final String POST_ARCHIVED_QUEUE = "search.post.archived.queue";
+    public static final String PROFILE_UPDATED_QUEUE = "search.user.profile.updated.queue";
 
     public static final String DLX = "dlx.exchange";
     public static final String DLX_ARG = "x-dead-letter-exchange";
@@ -42,6 +46,11 @@ public class RabbitMQConfig {
     @Bean
     TopicExchange postArchivedExchange() {
         return new TopicExchange(POST_ARCHIVED_EXCHANGE);
+    }
+
+    @Bean
+    TopicExchange userExchange() {
+        return new TopicExchange(USER_EXCHANGE);
     }
 
     // --- Queues ---
@@ -67,6 +76,13 @@ public class RabbitMQConfig {
                 .build();
     }
 
+    @Bean
+    Queue profileUpdatedQueue() {
+        return QueueBuilder.durable(PROFILE_UPDATED_QUEUE)
+                .withArgument(DLX_ARG, DLX)
+                .build();
+    }
+
     // --- Bindings (# = receive all messages sent to these exchanges) ---
 
     @Bean
@@ -82,6 +98,11 @@ public class RabbitMQConfig {
     @Bean
     Binding postArchivedBinding(Queue postArchivedQueue, TopicExchange postArchivedExchange) {
         return BindingBuilder.bind(postArchivedQueue).to(postArchivedExchange).with("#");
+    }
+
+    @Bean
+    Binding profileUpdatedBinding(Queue profileUpdatedQueue, TopicExchange userExchange) {
+        return BindingBuilder.bind(profileUpdatedQueue).to(userExchange).with("user.profile.updated");
     }
 
     // Dead-letter target for messages rejected after listener retries are exhausted.

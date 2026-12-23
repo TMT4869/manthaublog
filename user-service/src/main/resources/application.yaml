@@ -24,17 +24,15 @@ spring:
     baseline-version: ${FLYWAY_BASELINE_VERSION:0}
     clean-disabled: true
 
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASS:guest}
     connection-timeout: ${RABBITMQ_CONNECTION_TIMEOUT:3s}
+    # Outbox publisher waits for broker confirms and detects unroutable messages.
+    publisher-confirm-type: correlated
+    publisher-returns: true
     listener:
       simple:
         # Bounded retry, then reject without requeue -> dead-letter (dlx.exchange -> dlq.messages)
@@ -68,6 +66,10 @@ app:
     url: ${POST_SERVICE_URL:http://localhost:8083}
     connect-timeout: 1s
     read-timeout: 5s
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
+    batch-size: 100
+    confirm-timeout-ms: 5000
   posts-count:
     # Rebuild posts_count from post-service once more at startup, even if it already ran.
     force-reconcile: ${POSTS_COUNT_FORCE_RECONCILE:false}

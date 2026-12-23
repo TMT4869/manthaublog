@@ -7,6 +7,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.amqp.AmqpConnectException;
@@ -16,6 +17,7 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -35,6 +37,7 @@ class ViewTrackerTest {
     ViewTracker tracker;
 
     final UUID postId = UUID.randomUUID();
+    final UUID authorId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
@@ -50,6 +53,11 @@ class ViewTrackerTest {
         tracker.shutdown();
     }
 
+    private PostViewEvent view(UUID viewerId) {
+        return new PostViewEvent(UUID.randomUUID(), postId, authorId, viewerId, viewerId == null ? "iphash" : null,
+                "https://ref", Instant.now());
+    }
+
     private double missed(String reason) {
         var c = meters.find("post.view.tracking.missed").tag("reason", reason).counter();
         return c == null ? 0 : c.count();
@@ -58,14 +66,30 @@ class ViewTrackerTest {
     @Test
     void firstViewIsPublished() {
         when(values.setIfAbsent(anyString(), any(), any(Duration.class))).thenReturn(true);
-        tracker.track(postId, null, "iphash", "https://ref");
-        verify(publisher).publishViewTracked(new PostViewEvent(postId, null, "iphash", "https://ref"));
+        PostViewEvent view = view(null);
+        tracker.track(view);
+        verify(publisher).publishViewTracked(view);
+    }
+
+    /** The address of a signed-in reader is not sent. */
+    @Test
+    void theEventSaysWhoReadWhatAndWhen() {
+        when(values.setIfAbsent(anyString(), any(), any(Duration.class))).thenReturn(true);
+        UUID viewer = UUID.randomUUID();
+        Instant before = Instant.now();
+        tracker.trackAsync(postId, authorId, viewer, "iphash", null);
+        ArgumentCaptor<PostViewEvent> sent = ArgumentCaptor.forClass(PostViewEvent.class);
+        verify(publisher, timeout(2000)).publishViewTracked(sent.capture());
+        assertThat(sent.getValue()).usingRecursiveComparison().ignoringFields("eventId", "occurredAt")
+                .isEqualTo(new PostViewEvent(null, postId, authorId, viewer, null, null, null));
+        assertThat(sent.getValue().eventId()).isNotNull();
+        assertThat(sent.getValue().occurredAt()).isBetween(before, Instant.now());
     }
 
     @Test
     void duplicateWithinWindowIsNotPublished() {
         when(values.setIfAbsent(anyString(), any(), any(Duration.class))).thenReturn(false);
-        tracker.track(postId, UUID.randomUUID(), null, null);
+        tracker.track(view(UUID.randomUUID()));
         verifyNoInteractions(publisher);
     }
 
@@ -73,7 +97,7 @@ class ViewTrackerTest {
     void redisFailureIsSwallowedAndCounted() {
         when(values.setIfAbsent(anyString(), any(), any(Duration.class)))
                 .thenThrow(new RedisConnectionFailureException("down"));
-        tracker.track(postId, null, "iphash", null);
+        tracker.track(view(null));
         verifyNoInteractions(publisher);
         assertThat(missed("redis")).isEqualTo(1);
     }
@@ -82,7 +106,7 @@ class ViewTrackerTest {
     void brokerFailureReleasesDedupeKeySoNextReadCounts() {
         when(values.setIfAbsent(anyString(), any(), any(Duration.class))).thenReturn(true);
         doThrow(new AmqpConnectException(new RuntimeException("down"))).when(publisher).publishViewTracked(any());
-        tracker.track(postId, null, "iphash", null);
+        tracker.track(view(null));
         verify(redis).delete("view:dedup:" + postId + ":iphash");
         assertThat(missed("broker")).isEqualTo(1);
     }
@@ -96,7 +120,7 @@ class ViewTrackerTest {
         });
 
         long start = System.nanoTime();
-        tracker.trackAsync(postId, null, "iphash", null);
+        tracker.trackAsync(postId, authorId, null, "iphash", null);
         long callerMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
         assertThat(callerMs).isLessThan(100);
 

@@ -68,6 +68,6 @@ class PostResponseDecoratorTest {
 
     private static PostSummaryDto post() {
         return new PostSummaryDto(UUID.randomUUID(), 0, AUTHOR, "Title", "title", null, null, "en", PostStatus.published,
-                1, 0, null, List.of(), null, null);
+                1, 0, null, List.of(), null, null, null);
     }
 }

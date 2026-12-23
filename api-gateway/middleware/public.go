@@ -1,28 +1,9 @@
 package middleware
 
 import (
-	"net/http"
-	"strings"
-
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 )
-
-// UserRoutes requires a token, except to read a public profile (GET /api/users/{username}).
-// There a missing or expired token just means the reader is a guest. All cases are rate limited.
-func UserRoutes(jwkCache *JWKCache, rdb *redis.Client) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		name := strings.TrimPrefix(c.Request.URL.Path, "/api/users/")
-		public := c.Request.Method == http.MethodGet && name != "" && name != "me" && !strings.Contains(name, "/")
-		if public {
-			OptionalAuth(jwkCache, rdb)(c)
-			return
-		}
-		if authenticate(c, jwkCache, rdb) && withinRateLimit(c, rdb) {
-			c.Next()
-		}
-	}
-}
 
 // OptionalAuth is for public pages that show more to a signed-in reader. Without a valid token the
 // reader is a guest. Rate limited.

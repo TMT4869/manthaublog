@@ -186,11 +186,12 @@ func TestSignedInRoutes(t *testing.T) {
 		{"saved posts", "/api/me/bookmarks?limit=5", signed, "/api/me/bookmarks?limit=5", "user-1"},
 		{"saved state of a post", "/api/me/bookmarks/1", signed, "/api/me/bookmarks/1", "user-1"},
 		{"reading history", "/api/me/history", signed, "/api/me/history", "user-1"},
+		{"statistics of a post", "/api/analytics/posts/1/daily?days=7", signed, "/api/analytics/posts/1/daily?days=7", "user-1"},
 		{"own profile", "/api/users/me", signed, "/api/users/me", "user-1"},
 		{"websocket token is not forwarded in the URL", "/ws?token=" + signed, "", "/ws", "user-1"},
-		{"public profile, signed in", "/api/users/jane", signed, "/api/users/jane", "user-1"},
-		{"public profile with a stale token", "/api/users/jane", "expired", "/api/users/jane", ""},
-		{"a guest cannot claim an identity", "/api/users/jane", "", "/api/users/jane", ""},
+		{"author page, signed in", "/api/authors/jane", signed, "/api/authors/jane", "user-1"},
+		{"author page with a stale token", "/api/authors/jane", "expired", "/api/authors/jane", ""},
+		{"a guest cannot claim an identity", "/api/authors/jane", "", "/api/authors/jane", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, gateway+tt.path, nil)

@@ -17,21 +17,27 @@ const (
 )
 
 type PostViewEvent struct {
-	PostID   string  `json:"postId"`
-	ViewerID *string `json:"viewerId"`
-	IPHash   *string `json:"ipHash"`
-	Referrer *string `json:"referrer"`
+	EventID    string    `json:"eventId"`
+	PostID     string    `json:"postId"`
+	AuthorID   string    `json:"authorId"`
+	ViewerID   *string   `json:"viewerId"`
+	IPHash     *string   `json:"ipHash"`
+	Referrer   *string   `json:"referrer"`
+	OccurredAt time.Time `json:"occurredAt"`
+}
+
+func (e PostViewEvent) complete() bool {
+	return e.EventID != "" && e.PostID != "" && e.AuthorID != "" && !e.OccurredAt.IsZero()
 }
 
 type Consumer struct {
-	ch        *amqp.Channel
-	viewBuf   *buffer.ViewBuffer
-	detailBuf *buffer.DetailBuffer
-	logger    *zap.Logger
+	ch     *amqp.Channel
+	views  *buffer.Views
+	logger *zap.Logger
 }
 
-func New(ch *amqp.Channel, viewBuf *buffer.ViewBuffer, detailBuf *buffer.DetailBuffer, logger *zap.Logger) *Consumer {
-	return &Consumer{ch: ch, viewBuf: viewBuf, detailBuf: detailBuf, logger: logger}
+func New(ch *amqp.Channel, views *buffer.Views, logger *zap.Logger) *Consumer {
+	return &Consumer{ch: ch, views: views, logger: logger}
 }
 
 func (c *Consumer) ConsumePostViewTracked() {
@@ -56,27 +62,26 @@ func (c *Consumer) ConsumePostViewTracked() {
 
 	for msg := range msgs {
 		var event PostViewEvent
-		if err := json.Unmarshal(msg.Body, &event); err != nil || event.PostID == "" {
+		if err := json.Unmarshal(msg.Body, &event); err != nil || !event.complete() {
 			c.logger.Warn("invalid post.view.tracked event", zap.Error(err), zap.ByteString("body", msg.Body))
 			msg.Nack(false, false)
 			continue
 		}
 
-		date := time.Now().Format("2006-01-02")
-		if err := c.viewBuf.Track(event.PostID, date); err != nil {
+		if err := c.views.Append(buffer.View{
+			EventID:  event.EventID,
+			PostID:   event.PostID,
+			AuthorID: event.AuthorID,
+			ViewerID: event.ViewerID,
+			IPHash:   event.IPHash,
+			Referrer: event.Referrer,
+			ViewedAt: event.OccurredAt,
+		}); err != nil {
 			c.logger.Error("track view failed", zap.Error(err))
 			time.Sleep(time.Second) // Redis is down: the broker redelivers at once, do not spin
 			msg.Nack(false, true)
 			continue
 		}
-
-		c.detailBuf.Append(buffer.ViewDetail{
-			PostID:   event.PostID,
-			ViewerID: event.ViewerID,
-			IPHash:   event.IPHash,
-			Referrer: event.Referrer,
-			ViewedAt: time.Now(),
-		})
 
 		msg.Ack(false)
 	}

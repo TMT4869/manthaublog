@@ -36,9 +36,11 @@ public class GetPostHandler {
         PostDetailDto dto = PostDetailDto.from(post);
 
         // Tracking is fire-and-forget: Redis/RabbitMQ problems never delay or fail the read.
-        if (post.getStatus() == PostStatus.published) {
+        // The frontend marks requests made before anybody opens the page, such as for link previews.
+        if (post.getStatus() == PostStatus.published && !"prefetch".equals(request.getHeader("Purpose"))) {
             viewTracker.trackAsync(
                     post.getId(),
+                    post.getAuthorId(),
                     user != null ? user.userId() : null,
                     user == null ? ipHash(request) : null,
                     request.getHeader("Referer"));

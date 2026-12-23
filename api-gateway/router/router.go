@@ -41,10 +41,15 @@ func Setup(rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	// Drafts are visible to their author and to reviewers, so a revoked role must not count here.
 	r.GET("/api/posts/:slug", middleware.OptionalAuth(jwkCache, rdb), posts)
 
-	// User routes need a token, except a guest reading a public profile.
-	r.Any("/api/users/*path",
-		middleware.UserRoutes(jwkCache, rdb),
-		proxy.NewReverseProxy(cfg.UserServiceURL))
+	// Guests read author pages; an administrator also sees a banned author.
+	users := proxy.NewReverseProxy(cfg.UserServiceURL)
+	r.GET("/api/authors", publicRateLimit, users)
+	r.GET("/api/authors/:username", middleware.OptionalAuth(jwkCache, rdb), users)
+
+	// Public totals per author. Statistics of a single post need an account.
+	analytics := proxy.NewReverseProxy(cfg.AnalyticsServiceURL)
+	r.GET("/api/analytics/authors/ranking", publicRateLimit, analytics)
+	r.GET("/api/analytics/authors/:id/stats", publicRateLimit, analytics)
 
 	// Realtime notifications. Browsers cannot set headers on a WebSocket, so the token is in the query.
 	r.GET("/ws", publicRateLimit, middleware.WebSocketAuth(jwkCache, rdb), proxy.NewReverseProxy(cfg.NotificationServiceURL))
@@ -60,6 +65,10 @@ func Setup(rdb *redis.Client, cfg *config.Config) *gin.Engine {
 		protected.Match([]string{http.MethodGet, http.MethodPut, http.MethodDelete}, "/me/bookmarks/:postId", posts)
 		protected.Match([]string{http.MethodGet, http.MethodDelete}, "/me/history", posts)
 		protected.PUT("/me/history/:postId", posts)
+		protected.Match([]string{http.MethodGet, http.MethodPut}, "/users/me", users)
+		protected.DELETE("/users/:id", users)
+		protected.PATCH("/users/:id/ban", users)
+		protected.PATCH("/users/:id/unban", users)
 		protected.GET("/posts/mine", posts)
 		protected.POST("/posts", posts)
 		protected.Match([]string{
@@ -70,7 +79,9 @@ func Setup(rdb *redis.Client, cfg *config.Config) *gin.Engine {
 		// Without the bare path gin redirects to "/notifications/", which the service redirects back.
 		protected.Any("/notifications", notifications)
 		protected.Any("/notifications/*path", notifications)
-		protected.Any("/analytics/*path", proxy.NewReverseProxy(cfg.AnalyticsServiceURL))
+		protected.POST("/analytics/read-time", analytics)
+		protected.GET("/analytics/posts/:id/stats", analytics)
+		protected.GET("/analytics/posts/:id/daily", analytics)
 		protected.Any("/media/*path", proxy.NewReverseProxy(cfg.MediaServiceURL))
 	}
 
@@ -81,9 +92,9 @@ func Setup(rdb *redis.Client, cfg *config.Config) *gin.Engine {
 	{
 		admin.Any("/categories", posts)
 		admin.Any("/categories/*path", posts)
-		users := proxy.NewReverseProxy(cfg.AuthServiceURL)
-		admin.GET("/users", users)
-		admin.PATCH("/users/:id/role", users)
+		accounts := proxy.NewReverseProxy(cfg.AuthServiceURL)
+		admin.GET("/users", accounts)
+		admin.PATCH("/users/:id/role", accounts)
 	}
 
 	return r

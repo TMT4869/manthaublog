@@ -13,7 +13,8 @@ public final class SlugUtils {
 
     public static String slugify(String input) {
         if (input == null || input.isBlank()) return "";
-        String normalized = Normalizer.normalize(input, Normalizer.Form.NFD);
+        String normalized = Normalizer.normalize(input, Normalizer.Form.NFD)
+                .replace('đ', 'd').replace('Đ', 'D'); // not a d with an accent to Unicode
         return MULTIPLE_DASH.matcher(
                 NON_LATIN.matcher(
                         WHITESPACE.matcher(normalized.toLowerCase()).replaceAll("-")

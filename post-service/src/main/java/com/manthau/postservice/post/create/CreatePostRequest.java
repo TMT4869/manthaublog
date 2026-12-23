@@ -12,6 +12,6 @@ public record CreatePostRequest(
         @Size(max = 500) String excerpt,
         @Size(max = 500) String coverImageUrl,
         @NotBlank String categorySlug,
-        List<String> tagSlugs,
+        @Size(max = 5) List<@NotBlank @Size(max = 50) String> tags,
         @Pattern(regexp = "[a-z]{2,3}", message = "Must be a lowercase language code") String language
 ) {}

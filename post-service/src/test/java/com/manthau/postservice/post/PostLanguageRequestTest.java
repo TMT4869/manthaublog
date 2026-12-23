@@ -17,7 +17,7 @@ class PostLanguageRequestTest {
     @Test
     void legacyPayloadsCanOmitLanguage() throws Exception {
         String body = """
-                {"title":"Title","content":"Article","categorySlug":"engineering","tagSlugs":[]}
+                {"title":"Title","content":"Article","categorySlug":"engineering","tags":[]}
                 """;
         assertNull(mapper.readValue(body, CreatePostRequest.class).language());
         assertNull(mapper.readValue(body, UpdatePostRequest.class).language());

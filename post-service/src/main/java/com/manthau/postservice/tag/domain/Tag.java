@@ -29,10 +29,6 @@ public class Tag {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Column(name = "posts_count")
-    @Builder.Default
-    private Integer postsCount = 0;
-
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

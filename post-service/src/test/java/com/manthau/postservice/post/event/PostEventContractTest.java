@@ -11,6 +11,7 @@ import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,7 +43,8 @@ class PostEventContractTest {
     void viewEventsMatchTheContract() {
         ObjectMapper mapper = new ObjectMapper();
         EventContract.assertMatches("post.view.tracked", mapper.writeValueAsString(
-                new PostViewEvent(UUID.randomUUID(), null, "hash", "https://example.com")));
+                new PostViewEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, "hash",
+                        "https://example.com", Instant.now())));
         ViewCountUpdatedEvent total = mapper.readValue(
                 EventContract.sample("view.count.updated"), ViewCountUpdatedEvent.class);
         assertThat(total.viewCount()).isEqualTo(42);

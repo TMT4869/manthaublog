@@ -18,6 +18,14 @@ import com.manthau.postservice.post.update.UpdatePostRequest;
 import com.manthau.postservice.shared.exception.BadRequestException;
 import com.manthau.postservice.shared.exception.ConflictException;
 import com.manthau.postservice.shared.security.UserPrincipal;
+import com.manthau.postservice.tag.domain.Tag;
+import com.manthau.postservice.tag.domain.TagRepository;
+import com.manthau.postservice.post.create.CreatePostHandler;
+import com.manthau.postservice.post.create.CreatePostRequest;
+import com.manthau.postservice.post.get.PostDetailDto;
+import com.manthau.postservice.tag.domain.TagDto;
+import com.manthau.postservice.tag.list.ListTagsHandler;
+import com.manthau.postservice.tag.list.TagCount;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,9 +61,12 @@ class PostPersistenceIntegrationTest {
 
     @Autowired PostRepository posts;
     @Autowired CategoryRepository categories;
+    @Autowired TagRepository tags;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager txManager;
+    @Autowired CreatePostHandler create;
     @Autowired UpdatePostHandler update;
+    @Autowired ListTagsHandler listTags;
     @Autowired SubmitPostHandler submit;
     @Autowired ArchivePostHandler archive;
     @Autowired ApprovePostHandler approve;
@@ -115,6 +126,101 @@ class PostPersistenceIntegrationTest {
         assertThat(jdbc.queryForList("""
                 SELECT (payload->>'aggregateVersion')::bigint FROM outbox_events
                 WHERE aggregate_id = ? ORDER BY created_at""", Long.class, p.getId())).containsExactly(v + 2, v + 3, v + 4);
+    }
+
+    @Test
+    void draftIsDeletedWithEverythingAttachedToIt() {
+        Tag tag = tags.saveAndFlush(Tag.builder().name("T " + UUID.randomUUID()).slug("t-" + UUID.randomUUID()).build());
+        Post p = post(author.userId(), PostStatus.draft, null);
+        update.handle(p.getId(), new UpdatePostRequest("t", "text", null, null, "general", List.of(tag.getSlug()), null), author);
+        submit.handle(p.getId(), author);
+        reject.handle(p.getId(), new RejectPostRequest("typos", null), admin);
+
+        archive.handle(p.getId(), author);
+
+        assertThat(posts.existsById(p.getId())).isFalse();
+        for (String table : List.of("post_tags", "post_review_history")) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE post_id = ?", Long.class, p.getId()))
+                    .as(table).isZero();
+        }
+        assertThat(tags.existsById(tag.getId())).isTrue();
+    }
+
+    // ---------- tags ----------
+
+    private PostDetailDto write(String title, String... tagNames) {
+        return create.handle(new CreatePostRequest(title, "text", null, null, category().getSlug(), List.of(tagNames), "en"), author);
+    }
+
+    private static List<String> slugs(PostDetailDto p) {
+        return p.tags().stream().map(TagDto::slug).toList();
+    }
+
+    @Test
+    void typedTagsAreCreatedOnceAndKeptApart() {
+        PostDetailDto first = write("Tags", "Đời sống", " #Spring  Boot ", "C", "C++", "C#");
+        assertThat(first.tags()).containsExactly(new TagDto("C", "c"), new TagDto("C#", "csharp"), new TagDto("C++", "cpp"),
+                new TagDto("Spring Boot", "spring-boot"), new TagDto("Đời sống", "doi-song"));
+
+        PostDetailDto second = write("Tags too", "spring boot", "Spring Boot", "unit " + UUID.randomUUID());
+        assertThat(second.tags()).hasSize(2).contains(new TagDto("Spring Boot", "spring-boot"));
+
+        // Keeps one, drops the others, adds one.
+        PostDetailDto edited = update.handle(first.id(), new UpdatePostRequest("Tags", "text", null, null,
+                category().getSlug(), List.of("C#", "Kotlin"), null), author);
+        assertThat(slugs(edited)).containsExactly("csharp", "kotlin");
+        assertThat(edited.version()).isEqualTo(first.version() + 1);
+        assertThat(count("post_tags", posts.findById(first.id()).orElseThrow())).isEqualTo(2);
+
+        assertThatThrownBy(() -> write("Bad", "***")).isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void postsIntroducingTheSameTagsAtOnceShareThem() throws Exception {
+        String a = "x" + UUID.randomUUID(), b = "y" + UUID.randomUUID();
+        List<Future<PostDetailDto>> saved = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            String[] order = i % 2 == 0 ? new String[]{a, b} : new String[]{b, a};
+            saved.add(POOL.submit(() -> write("At once " + UUID.randomUUID(), order)));
+        }
+        for (Future<PostDetailDto> post : saved) assertThat(slugs(post.get())).containsExactly(a, b);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tags WHERE slug IN (?, ?)", Integer.class, a, b)).isEqualTo(2);
+    }
+
+    @Test
+    void theTagListCountsPublicPostsOnly() {
+        String name = "count" + UUID.randomUUID();
+        UUID one = write("Counted", name).id();
+        write("Draft", name);
+        assertThat(listTags.handle()).noneMatch(t -> t.name().equals(name));
+
+        submit.handle(one, author);
+        approve.handle(one, posts.findById(one).orElseThrow().getVersion(), admin);
+        assertThat(listTags.handle()).contains(new TagCount(name, name, 1));
+
+        archive.handle(one, author);
+        assertThat(listTags.handle()).noneMatch(t -> t.name().equals(name));
+    }
+
+    @Test
+    void slugsSurviveVietnameseAndTitlesWithoutLatinLetters() {
+        assertThat(write("Đường về nhà " + UUID.randomUUID()).slug()).startsWith("duong-ve-nha-");
+        assertThat(write("日本語").slug()).startsWith("post");
+    }
+
+    @Test
+    void deleteThatLosesTheRaceAgainstSubmitIsRefused() {
+        Post p = post(author.userId(), PostStatus.draft, null);
+        TransactionTemplate outer = new TransactionTemplate(txManager);
+        TransactionTemplate other = new TransactionTemplate(txManager);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        assertThatThrownBy(() -> outer.executeWithoutResult(_ -> {
+            posts.findById(p.getId());
+            other.executeWithoutResult(_ -> submit.handle(p.getId(), author));
+            archive.handle(p.getId(), author);
+        })).isInstanceOf(OptimisticLockingFailureException.class);
+        assertThat(reload(p).getStatus()).isEqualTo(PostStatus.pending_review);
     }
 
     @Test

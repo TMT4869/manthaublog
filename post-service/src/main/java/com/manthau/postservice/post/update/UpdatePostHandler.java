@@ -15,10 +15,7 @@ import com.manthau.postservice.shared.exception.ForbiddenException;
 import com.manthau.postservice.shared.exception.NotFoundException;
 import com.manthau.postservice.shared.security.UserPrincipal;
 import com.manthau.postservice.shared.util.ReadingTimeUtils;
-import com.manthau.postservice.tag.domain.PostTag;
-import com.manthau.postservice.tag.domain.PostTagId;
-import com.manthau.postservice.tag.domain.Tag;
-import com.manthau.postservice.tag.domain.TagRepository;
+import com.manthau.postservice.tag.domain.PostTagger;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,7 +31,7 @@ public class UpdatePostHandler {
 
     private final PostRepository postRepository;
     private final CategoryRepository categoryRepository;
-    private final TagRepository tagRepository;
+    private final PostTagger tagger;
     private final MarkdownRenderer markdownRenderer;
     private final TocBuilder tocBuilder;
     private final LanguageDetectionService languageDetectionService;
@@ -59,6 +56,7 @@ public class UpdatePostHandler {
         int readingTime = ReadingTimeUtils.estimate(req.content());
         Category category = findCategory(req.categorySlug());
 
+        tagger.setTags(post, req.tags());
         post.setTitle(req.title());
         post.setContent(req.content());
         post.setContentHtml(html);
@@ -71,9 +69,6 @@ public class UpdatePostHandler {
         // Always dirty the row, so even a tags-only edit is checked against and bumps the version.
         post.setUpdatedAt(Instant.now());
 
-        post.getPostTags().clear();
-        attachTags(post, req.tagSlugs());
-
         // UPDATE ... WHERE version = <read>: a submit that committed in between makes this fail (409).
         Post saved = postRepository.saveAndFlush(post);
         cache.evictAfterCommit(postId);
@@ -83,14 +78,5 @@ public class UpdatePostHandler {
     private Category findCategory(String categorySlug) {
         return categoryRepository.findBySlug(categorySlug)
                 .orElseThrow(() -> new NotFoundException("Category not found"));
-    }
-
-    private void attachTags(Post post, List<String> tagSlugs) {
-        if (tagSlugs == null || tagSlugs.isEmpty()) return;
-        List<Tag> tags = tagRepository.findBySlugIn(tagSlugs);
-        tags.forEach(tag -> {
-            PostTag pt = new PostTag(new PostTagId(post.getId(), tag.getId()), post, tag);
-            post.getPostTags().add(pt);
-        });
     }
 }

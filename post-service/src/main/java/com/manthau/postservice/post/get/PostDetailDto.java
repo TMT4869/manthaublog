@@ -4,6 +4,8 @@ import com.manthau.postservice.category.dto.CategorySummaryDto;
 import com.manthau.postservice.post.decorate.PostAuthorDto;
 import com.manthau.postservice.post.domain.Post;
 import com.manthau.postservice.post.domain.PostStatus;
+import com.manthau.postservice.tag.domain.TagDto;
+import com.manthau.postservice.post.list.PostSummaryDto;
 
 import java.time.Instant;
 import java.util.List;
@@ -26,10 +28,11 @@ public record PostDetailDto(
         int readingTimeMinutes,
         long viewCount,
         CategorySummaryDto category,
-        List<String> tags,
+        List<TagDto> tags,
         Instant publishedAt,
         Instant createdAt,
         Instant updatedAt,
+        String rejectionReason,
         // Owned by user-service; filled in just before the response is written.
         PostAuthorDto author
 ) {
@@ -37,22 +40,18 @@ public record PostDetailDto(
         return new PostDetailDto(
                 id, version, authorId, title, slug, content, contentHtml, excerpt, coverImageUrl,
                 language, toc, status, readingTimeMinutes, viewCount, category, tags,
-                publishedAt, createdAt, updatedAt, author);
+                publishedAt, createdAt, updatedAt, rejectionReason, author);
     }
 
     public static PostDetailDto from(Post post) {
-        List<String> tags = post.getPostTags().stream()
-                .map(pt -> pt.getTag().getName())
-                .sorted()
-                .toList();
         return new PostDetailDto(
                 post.getId(), post.getVersion(), post.getAuthorId(), post.getTitle(), post.getSlug(),
                 post.getContent(), post.getContentHtml(), post.getExcerpt(),
                 post.getCoverImageUrl(), post.getLanguage(), post.getToc(),
                 post.getStatus(), post.getReadingTimeMinutes(), post.getViewCount(),
-                CategorySummaryDto.from(post.getCategory()), tags,
+                CategorySummaryDto.from(post.getCategory()), TagDto.of(post),
                 post.getPublishedAt(), post.getCreatedAt(), post.getUpdatedAt(),
-                null
+                PostSummaryDto.rejectionReason(post), null
         );
     }
 }

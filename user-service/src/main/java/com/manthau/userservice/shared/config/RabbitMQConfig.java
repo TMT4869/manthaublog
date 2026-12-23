@@ -1,6 +1,8 @@
 package com.manthau.userservice.shared.config;
 
 import org.springframework.amqp.core.*;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
@@ -112,10 +114,29 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange);
     }
 
+    /**
+     * Queues that must exist before this service may publish, even while their consumers are down.
+     * Declared on every new connection, so a rebuilt broker is covered too.
+     * Source of truth: ops/rabbitmq/definitions.json (checked by TopologyContractTest).
+     */
+    @Bean
+    Declarables requiredSubscribers(TopicExchange userExchange) {
+        Queue search = QueueBuilder.durable("search.user.profile.updated.queue").withArgument(KEY, DLX).build();
+        return new Declarables(search, BindingBuilder.bind(search).to(userExchange).with("user.profile.updated"));
+    }
+
     // --- Infrastructure ---
 
     @Bean
     MessageConverter messageConverter() {
         return new JacksonJsonMessageConverter();
+    }
+
+    @Bean
+    RabbitTemplate rabbitTemplate(ConnectionFactory connectionFactory, MessageConverter messageConverter) {
+        RabbitTemplate template = new RabbitTemplate(connectionFactory);
+        template.setMessageConverter(messageConverter);
+        template.setMandatory(true); // unroutable messages come back instead of vanishing
+        return template;
     }
 }

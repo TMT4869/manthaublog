@@ -38,6 +38,9 @@ public class PostDocument {
     @Field(type = FieldType.Keyword, name = "author_id")
     private String authorId;
 
+    @Field(type = FieldType.Keyword, name = "author_username")
+    private String authorUsername;
+
     @Field(type = FieldType.Text, name = "author_name")
     private String authorName;
 
@@ -73,6 +76,7 @@ public class PostDocument {
                 .excerpt(dto.excerpt())
                 .content(dto.content())
                 .authorId(dto.authorId())
+                .authorUsername(author != null ? author.username() : null)
                 .authorName(firstNonBlank(author != null ? author.displayName() : null, dto.authorName()))
                 .authorNameTag(firstNonBlank(author != null ? author.nameTag() : null, dto.authorNameTag()))
                 .tags(dto.tags())

@@ -7,4 +7,6 @@ import java.util.UUID;
 
 public interface PostReviewHistoryRepository extends JpaRepository<PostReviewHistory, UUID> {
     List<PostReviewHistory> findByPostIdOrderByCreatedAtDesc(UUID postId);
+
+    void deleteByPostId(UUID postId);
 }

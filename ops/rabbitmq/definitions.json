@@ -21,6 +21,7 @@
     {"name": "search.post.archived.queue", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "dlx.exchange"}},
     {"name": "analytics.post-view-tracked", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
     {"name": "post-service.view.count.updated", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
+    {"name": "search.user.profile.updated.queue", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "dlx.exchange"}},
     {"name": "user.registered.queue", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "dlx.exchange"}},
     {"name": "user.role.changed.queue", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-dead-letter-exchange": "dlx.exchange"}},
     {"name": "media.process", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}},
@@ -45,6 +46,7 @@
     {"source": "post.archived", "vhost": "/", "destination": "search.post.archived.queue", "destination_type": "queue", "routing_key": "#", "arguments": {}},
     {"source": "post.view.tracked", "vhost": "/", "destination": "analytics.post-view-tracked", "destination_type": "queue", "routing_key": "#", "arguments": {}},
     {"source": "analytics.events", "vhost": "/", "destination": "post-service.view.count.updated", "destination_type": "queue", "routing_key": "view.count.updated", "arguments": {}},
+    {"source": "user.exchange", "vhost": "/", "destination": "search.user.profile.updated.queue", "destination_type": "queue", "routing_key": "user.profile.updated", "arguments": {}},
     {"source": "user.exchange", "vhost": "/", "destination": "user.registered.queue", "destination_type": "queue", "routing_key": "user.registered", "arguments": {}},
     {"source": "user.exchange", "vhost": "/", "destination": "user.role.changed.queue", "destination_type": "queue", "routing_key": "user.role.changed", "arguments": {}}
   ],

@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
@@ -56,10 +57,18 @@ class RoleAccessIntegrationTest {
     }
 
     private int call(UserPrincipal user, String method, String path, String body) throws Exception {
+        return send(user, method, path, body).getStatus();
+    }
+
+    private String body(UserPrincipal user, String path) throws Exception {
+        return send(user, "GET", path, null).getContentAsString();
+    }
+
+    private MockHttpServletResponse send(UserPrincipal user, String method, String path, String body) throws Exception {
         var request = request(HttpMethod.valueOf(method), path).with(authentication(new UsernamePasswordAuthenticationToken(
                 user, null, List.of(new SimpleGrantedAuthority("ROLE_" + user.role())))));
         if (body != null) request.contentType(MediaType.APPLICATION_JSON).content(body);
-        return mvc.perform(request).andReturn().getResponse().getStatus();
+        return mvc.perform(request).andReturn().getResponse();
     }
 
     private Post post(UserPrincipal owner, PostStatus status) {
@@ -84,6 +93,35 @@ class RoleAccessIntegrationTest {
             assertThat(call(user, "GET", "/api/posts/mine", null)).isEqualTo(200);
         }
         assertThat(call(admin, "PUT", "/api/posts/" + post(author, PostStatus.draft).getId(), NEW_POST)).isEqualTo(403);
+    }
+
+    @Test
+    void authorsDeleteTheirOwnUnseenPosts() throws Exception {
+        for (PostStatus status : List.of(PostStatus.draft, PostStatus.rejected)) {
+            Post post = post(author, status);
+            String path = "/api/posts/" + post.getId();
+            assertThat(call(admin, "DELETE", path, null)).isEqualTo(403);
+            assertThat(call(author, "DELETE", path, null)).isEqualTo(204);
+            assertThat(posts.existsById(post.getId())).isFalse();
+            assertThat(call(author, "DELETE", path, null)).isEqualTo(404);
+        }
+        assertThat(call(author, "DELETE", "/api/posts/" + post(author, PostStatus.pending_review).getId(), null)).isEqualTo(400);
+        Post published = post(author, PostStatus.published);
+        assertThat(call(author, "DELETE", "/api/posts/" + published.getId(), null)).isEqualTo(204);
+        assertThat(posts.findById(published.getId()).orElseThrow().getStatus()).isEqualTo(PostStatus.archived);
+    }
+
+    @Test
+    void theAuthorSeesWhyAPostWasRejected() throws Exception {
+        UserPrincipal writer = new UserPrincipal(UUID.randomUUID(), "AUTHOR");
+        Post post = post(writer, PostStatus.pending_review);
+        assertThat(call(editor, "POST", "/api/admin/posts/" + post.getId() + "/reject",
+                "{\"version\": 0, \"reason\": \"Add sources\"}")).isEqualTo(204);
+        assertThat(body(writer, "/api/posts/mine")).contains("\"rejectionReason\":\"Add sources\"");
+        assertThat(body(writer, "/api/posts/" + post.getSlug())).contains("\"rejectionReason\":\"Add sources\"");
+
+        assertThat(call(writer, "POST", "/api/posts/" + post.getId() + "/submit", null)).isLessThan(300);
+        assertThat(body(writer, "/api/posts/mine")).doesNotContain("Add sources");
     }
 
     @Test

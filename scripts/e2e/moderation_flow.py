@@ -1,9 +1,13 @@
 r"""Cross-service acceptance scenario for docs/13 (items 1-6) and docs/16 (delivery_scenarios).
 
+Leave a minute between two scenarios: the gateway allows 100 requests a minute per address.
+
 Usage (from manthaublog/; separate compose project, so your dev volumes are untouched):
   docker compose --env-file .env.local -p manthaublog-e2e up -d --build
   python scripts/e2e/roles_flow.py
   python scripts/e2e/library_flow.py
+  python scripts/e2e/author_flow.py
+  python scripts/e2e/stats_flow.py
   python scripts/e2e/moderation_flow.py
   python scripts/e2e/media_flow.py
   docker compose --env-file .env.local -p manthaublog-e2e down -v

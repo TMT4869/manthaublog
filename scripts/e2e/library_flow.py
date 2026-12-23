@@ -6,11 +6,15 @@ import sys, uuid
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
-from moderation_flow import approve, check, http, new_post, psql, results, user, version  # noqa: E402
+from moderation_flow import approve, check, http, new_post, psql, results, user, version, wait  # noqa: E402
+from roles_flow import refreshed, set_role  # noqa: E402
 
 
 def main():
-    admin, a, b = user("admin", "ADMIN"), user("reader"), user("reader")
+    admin, a, b = user("admin"), user("reader"), user("reader")
+    # Through the API, so that user-service learns of it and gives the administrator an author page.
+    assert set_role(user("root", "ADMIN"), admin, "ADMIN") == 200
+    refreshed(admin)
     # A second device is a second session of the same account.
     s, tokens, _ = http("POST", "/auth/login", {"identifier": a["name"], "password": "E2e-password-1"})
     assert s == 200, (s, tokens)
@@ -56,7 +60,8 @@ def main():
     first = http("GET", "/api/me/history?limit=1", token=a["token"])[1]
     second = http("GET", f"/api/me/history?limit=1&cursor={first['nextCursor']}", token=a["token"])[1]
     check("pages", [first["items"][0]["post"]["id"], second["items"][0]["post"]["id"], second["nextCursor"]] == [one, two, None])
-    check("entries carry the author", first["items"][0]["post"]["author"]["username"] == admin["name"])
+    check("entries carry the author", wait(lambda: http("GET", "/api/me/history?limit=1", token=a["token"])[1]
+          ["items"][0]["post"]["author"]["username"] == admin["name"]))
     s = [http("GET", "/api/me/history?cursor=x", token=a["token"])[0], http("PUT", "/api/me/bookmarks/x", token=a["token"])[0]]
     check("bad input -> 400", s == [400, 400], str(s))
 

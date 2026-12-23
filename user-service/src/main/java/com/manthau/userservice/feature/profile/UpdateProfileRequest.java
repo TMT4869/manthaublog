@@ -27,4 +27,9 @@ public class UpdateProfileRequest {
 
     @Size(max = 100)
     private String location;
+
+    /** The part only shown on an author page. */
+    public boolean hasAuthorPageFields() {
+        return bio != null || avatarUrl != null || website != null || location != null;
+    }
 }

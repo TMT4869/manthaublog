@@ -11,6 +11,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.*;
 
@@ -58,10 +59,12 @@ public class ViewTracker {
     }
 
     /** All request-derived data must be captured by the caller; this never touches the servlet request. */
-    public void trackAsync(UUID postId, UUID viewerId, String ipHash, String referrer) {
+    public void trackAsync(UUID postId, UUID authorId, UUID viewerId, String ipHash, String referrer) {
+        PostViewEvent view = new PostViewEvent(UUID.randomUUID(), postId, authorId, viewerId,
+                viewerId == null ? ipHash : null, referrer, Instant.now());
         Future<?> future;
         try {
-            future = workers.submit(() -> track(postId, viewerId, ipHash, referrer));
+            future = workers.submit(() -> track(view));
         } catch (RejectedExecutionException e) {
             missed("queue_full", postId, e);
             return;
@@ -73,8 +76,9 @@ public class ViewTracker {
         }, timeoutMs, TimeUnit.MILLISECONDS);
     }
 
-    void track(UUID postId, UUID viewerId, String ipHash, String referrer) {
-        String identifier = viewerId != null ? viewerId.toString() : ipHash;
+    void track(PostViewEvent view) {
+        UUID postId = view.postId();
+        String identifier = view.viewerId() != null ? view.viewerId().toString() : view.ipHash();
         String dedupeKey = "view:dedup:" + postId + ":" + identifier;
 
         Boolean first;
@@ -88,8 +92,7 @@ public class ViewTracker {
         if (!Boolean.TRUE.equals(first)) return; // duplicate within the dedupe window
 
         try {
-            eventPublisher.publishViewTracked(new PostViewEvent(postId, viewerId,
-                    viewerId == null ? ipHash : null, referrer));
+            eventPublisher.publishViewTracked(view);
             tracked.increment();
         } catch (RuntimeException e) {
             missed("broker", postId, e);

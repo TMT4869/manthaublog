@@ -73,18 +73,16 @@ func main() {
 		}
 	}(ch)
 
-	viewBuf := buffer.NewViewBuffer(rdb)
-	detailBuf := buffer.NewDetailBuffer(rdb)
 	batches := buffer.NewBatches(rdb)
 
 	pub, err := publisher.New(conn)
 	if err != nil {
 		logger.Fatal("RabbitMQ topology declare failed", zap.Error(err))
 	}
-	c := consumer.New(ch, viewBuf, detailBuf, logger)
+	c := consumer.New(ch, buffer.NewViews(rdb), logger)
 	go c.ConsumePostViewTracked()
 
-	s := scheduler.New(batches, detailBuf, store, pub, logger)
+	s := scheduler.New(batches, store, pub, logger)
 	s.Start()
 
 	hdl := handler.New(store, logger)
@@ -93,6 +91,10 @@ func main() {
 	r.Use(gin.Recovery())
 
 	r.POST("/api/analytics/read-time", hdl.TrackReadTime)
+
+	// Public: totals only, never who read what.
+	r.GET("/api/analytics/authors/ranking", hdl.GetAuthorRanking)
+	r.GET("/api/analytics/authors/:id/stats", hdl.GetAuthorStats)
 
 	auth := r.Group("/api/analytics", handler.RequireUserID())
 	auth.GET("/posts/:id/stats", hdl.GetStats)
@@ -129,8 +131,7 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("http shutdown failed", zap.Error(err))
 	}
-	// Final flush: pushes in-memory fallback details to Redis and applies the
-	// current batch. Anything not applied stays pending in Redis for next start.
+	// Final flush of the current batch. Anything not applied stays in Redis for the next start.
 	s.Stop(shutdownCtx)
 	if exitCode != 0 {
 		os.Exit(exitCode)

@@ -4,6 +4,7 @@ import com.manthau.userservice.feature.profile.UserProfile;
 
 public record InternalUserProfileDto(
         String id,
+        String username,
         String displayName,
         String nameTag,
         String fullDisplayName
@@ -11,6 +12,7 @@ public record InternalUserProfileDto(
     public static InternalUserProfileDto from(UserProfile profile) {
         return new InternalUserProfileDto(
                 profile.getId().toString(),
+                profile.getUsername(),
                 profile.getDisplayName(),
                 profile.getNameTag(),
                 profile.getFullDisplayName()

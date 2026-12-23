@@ -12,10 +12,7 @@ import com.manthau.postservice.shared.exception.NotFoundException;
 import com.manthau.postservice.shared.security.UserPrincipal;
 import com.manthau.postservice.shared.util.ReadingTimeUtils;
 import com.manthau.postservice.shared.util.SlugUtils;
-import com.manthau.postservice.tag.domain.PostTag;
-import com.manthau.postservice.tag.domain.PostTagId;
-import com.manthau.postservice.tag.domain.Tag;
-import com.manthau.postservice.tag.domain.TagRepository;
+import com.manthau.postservice.tag.domain.PostTagger;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +25,7 @@ public class CreatePostHandler {
 
     private final PostRepository postRepository;
     private final CategoryRepository categoryRepository;
-    private final TagRepository tagRepository;
+    private final PostTagger tagger;
     private final MarkdownRenderer markdownRenderer;
     private final TocBuilder tocBuilder;
     private final LanguageDetectionService languageDetectionService;
@@ -56,12 +53,13 @@ public class CreatePostHandler {
                 .readingTimeMinutes((short) readingTime)
                 .build();
 
-        attachTags(post, req.tagSlugs());
+        tagger.setTags(post, req.tags());
         return PostDetailDto.from(postRepository.save(post));
     }
 
     private String generateUniqueSlug(String title) {
         String base = SlugUtils.slugify(title);
+        if (base.isEmpty()) base = "post"; // a title without any Latin letter or digit
         String slug = base;
         int suffix = 1;
         // "mine" is a route under /api/posts, so no post may take it.
@@ -74,14 +72,5 @@ public class CreatePostHandler {
     private Category findCategory(String categorySlug) {
         return categoryRepository.findBySlug(categorySlug)
                 .orElseThrow(() -> new NotFoundException("Category not found"));
-    }
-
-    private void attachTags(Post post, List<String> tagSlugs) {
-        if (tagSlugs == null || tagSlugs.isEmpty()) return;
-        List<Tag> tags = tagRepository.findBySlugIn(tagSlugs);
-        tags.forEach(tag -> {
-            PostTag pt = new PostTag(new PostTagId(post.getId(), tag.getId()), post, tag);
-            post.getPostTags().add(pt);
-        });
     }
 }

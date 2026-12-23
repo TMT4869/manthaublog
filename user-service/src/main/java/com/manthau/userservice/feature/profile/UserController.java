@@ -16,13 +16,6 @@ public class UserController {
 
     private final UserService userService;
 
-    // =================== PUBLIC ===================
-
-    @GetMapping("/{username}")
-    public ResponseEntity<UserProfileResponse> getPublicProfile(@PathVariable String username) {
-        return ResponseEntity.ok(userService.getPublicProfile(username));
-    }
-
     // =================== USER (SIGNED IN) ===================
 
     @GetMapping("/me")
@@ -33,7 +26,7 @@ public class UserController {
     @PutMapping("/me")
     public ResponseEntity<UserProfileResponse> updateProfile(
             @Valid @RequestBody UpdateProfileRequest request) {
-        return ResponseEntity.ok(userService.updateProfile(UserPrincipal.currentId(), request));
+        return ResponseEntity.ok(userService.updateProfile(UserPrincipal.current(), request));
     }
 
     // =================== ADMIN OR ACCOUNT OWNER ===================

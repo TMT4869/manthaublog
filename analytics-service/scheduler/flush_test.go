@@ -6,7 +6,9 @@ import (
 	"analytics-service/publisher"
 	"context"
 	"errors"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,56 +18,46 @@ import (
 )
 
 const (
-	postA = "11111111-1111-1111-1111-111111111111"
-	postB = "22222222-2222-2222-2222-222222222222"
-	day   = "2026-12-04"
+	postA  = "11111111-1111-1111-1111-111111111111"
+	postB  = "22222222-2222-2222-2222-222222222222"
+	author = "33333333-3333-3333-3333-333333333333"
 )
 
-// fakeStore mimics db.Analytics.ApplyBatch semantics: all-or-nothing, and a
-// batch ID is applied at most once.
+// fakeStore mimics db.Analytics.SaveViews: all or nothing, and an event ID counts once.
 type fakeStore struct {
-	mu      sync.Mutex
-	applied map[string]bool
-	stats   map[string]int64 // postID|date -> views
-	details []db.ViewDetail
-	skips   int
+	mu    sync.Mutex
+	saved map[string]db.View // by event ID
 
-	failBefore error                // returned before any change (crash/error before commit)
-	failAfter  error                // returned after commit (commit ack lost)
-	onApply    func()               // runs inside ApplyBatch, before commit
-	calls      func(batchID string) // observes every call
-	failTotal  error                // returned by GetTotalViews
+	failBefore error  // returned before any change (crash/error before commit)
+	failAfter  error  // returned after commit (commit ack lost)
+	onSave     func() // runs inside SaveViews, before commit
+	calls      func() // observes every call
+	failTotal  error  // returned by GetTotalViews
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{applied: map[string]bool{}, stats: map[string]int64{}}
+	return &fakeStore{saved: map[string]db.View{}}
 }
 
-func (f *fakeStore) ApplyBatch(_ context.Context, id string, rows []db.StatRow, details []db.ViewDetail) (bool, error) {
-	if f.onApply != nil {
-		f.onApply()
+func (f *fakeStore) SaveViews(_ context.Context, views []db.View) (counted int64, err error) {
+	if f.onSave != nil {
+		f.onSave()
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.calls != nil {
-		f.calls(id)
+		f.calls()
 	}
 	if f.failBefore != nil {
-		return false, f.failBefore
+		return 0, f.failBefore
 	}
-	if f.applied[id] {
-		f.skips++
-		return false, nil
+	for _, v := range views {
+		if _, known := f.saved[v.EventID]; !known {
+			f.saved[v.EventID] = v
+			counted++
+		}
 	}
-	f.applied[id] = true
-	for _, r := range rows {
-		f.stats[r.PostID+"|"+r.Date] += r.Views
-	}
-	f.details = append(f.details, details...)
-	if f.failAfter != nil {
-		return false, f.failAfter
-	}
-	return true, nil
+	return counted, f.failAfter
 }
 
 func (f *fakeStore) GetTotalViews(_ context.Context, postID string) (int64, error) {
@@ -75,9 +67,9 @@ func (f *fakeStore) GetTotalViews(_ context.Context, postID string) (int64, erro
 		return 0, f.failTotal
 	}
 	var total int64
-	for k, v := range f.stats {
-		if len(k) > len(postID) && k[:len(postID)] == postID {
-			total += v
+	for _, v := range f.saved {
+		if v.PostID == postID {
+			total++
 		}
 	}
 	return total, nil
@@ -86,12 +78,6 @@ func (f *fakeStore) GetTotalViews(_ context.Context, postID string) (int64, erro
 func (f *fakeStore) views(postID string) int64 {
 	n, _ := f.GetTotalViews(context.Background(), postID)
 	return n
-}
-
-func (f *fakeStore) detailCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.details)
 }
 
 type fakePub struct {
@@ -126,8 +112,7 @@ func (p *fakePub) last(postID string) (int64, bool) {
 type env struct {
 	mr      *miniredis.Miniredis
 	rdb     *redis.Client
-	views   *buffer.ViewBuffer
-	details *buffer.DetailBuffer
+	views   *buffer.Views
 	batches *buffer.Batches
 	store   *fakeStore
 	pub     *fakePub
@@ -140,8 +125,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { _ = rdb.Close() })
 	return &env{
 		mr: mr, rdb: rdb,
-		views:   buffer.NewViewBuffer(rdb),
-		details: buffer.NewDetailBuffer(rdb),
+		views:   buffer.NewViews(rdb),
 		batches: buffer.NewBatches(rdb),
 		store:   newFakeStore(),
 		pub:     &fakePub{},
@@ -150,16 +134,22 @@ func newEnv(t *testing.T) *env {
 
 // newScheduler simulates a (re)started process sharing Redis and the DB.
 func (e *env) newScheduler() *Scheduler {
-	return New(buffer.NewBatches(e.rdb), buffer.NewDetailBuffer(e.rdb), e.store, e.pub, zap.NewNop())
+	return New(buffer.NewBatches(e.rdb), e.store, e.pub, zap.NewNop())
+}
+
+var lastEvent atomic.Int64
+
+func newView(postID string) buffer.View {
+	return buffer.View{EventID: fmt.Sprintf("00000000-0000-0000-0000-%012d", lastEvent.Add(1)),
+		PostID: postID, AuthorID: author, ViewedAt: time.Now()}
 }
 
 func (e *env) track(t *testing.T, postID string, n int) {
 	t.Helper()
-	for i := 0; i < n; i++ {
-		if err := e.views.Track(postID, day); err != nil {
+	for range n {
+		if err := e.views.Append(newView(postID)); err != nil {
 			t.Fatal(err)
 		}
-		e.details.Append(buffer.ViewDetail{PostID: postID, ViewedAt: time.Now()})
 	}
 }
 
@@ -184,7 +174,7 @@ func TestCrashBeforeCommitIsRetried(t *testing.T) {
 	if got := len(e.pending(t)); got != 1 {
 		t.Fatalf("pending batches = %d, want 1", got)
 	}
-	if e.store.views(postA) != 0 || e.store.detailCount() != 0 {
+	if e.store.views(postA) != 0 {
 		t.Fatal("nothing must be applied before commit")
 	}
 
@@ -198,9 +188,6 @@ func TestCrashBeforeCommitIsRetried(t *testing.T) {
 	}
 	if got := e.store.views(postB); got != 2 {
 		t.Fatalf("postB views = %d, want 2", got)
-	}
-	if got := e.store.detailCount(); got != 5 {
-		t.Fatalf("details = %d, want 5", got)
 	}
 	if got := len(e.pending(t)); got != 0 {
 		t.Fatalf("pending batches = %d, want 0", got)
@@ -241,12 +228,6 @@ func TestCrashAfterCommitBeforeCleanup(t *testing.T) {
 	if got := e.store.views(postA); got != 4 {
 		t.Fatalf("views after restart = %d, want 4 (no double count)", got)
 	}
-	if got := e.store.detailCount(); got != 4 {
-		t.Fatalf("details = %d, want 4", got)
-	}
-	if e.store.skips != 1 {
-		t.Fatalf("skips = %d, want 1", e.store.skips)
-	}
 	if got := len(e.pending(t)); got != 0 {
 		t.Fatalf("pending = %d, want 0", got)
 	}
@@ -280,7 +261,7 @@ func TestViewsArrivingDuringFlushCountedOnce(t *testing.T) {
 	e.track(t, postA, 5)
 
 	arrived := false
-	e.store.onApply = func() {
+	e.store.onSave = func() {
 		if arrived {
 			return
 		}
@@ -305,9 +286,6 @@ func TestViewsArrivingDuringFlushCountedOnce(t *testing.T) {
 	if got := e.store.views(postB); got != 1 {
 		t.Fatalf("postB = %d, want 1", got)
 	}
-	if got := e.store.detailCount(); got != 9 {
-		t.Fatalf("details = %d, want 9", got)
-	}
 }
 
 func TestConcurrentTrackingWithFailingFlushes(t *testing.T) {
@@ -315,7 +293,7 @@ func TestConcurrentTrackingWithFailingFlushes(t *testing.T) {
 	s := e.newScheduler()
 
 	var calls int
-	e.store.calls = func(string) {
+	e.store.calls = func() {
 		calls++
 		// Every third DB call fails before commit.
 		if calls%3 == 0 {
@@ -332,7 +310,7 @@ func TestConcurrentTrackingWithFailingFlushes(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < perWorker; i++ {
-				if err := e.views.Track(postA, day); err != nil {
+				if err := e.views.Append(newView(postA)); err != nil {
 					t.Error(err)
 					return
 				}
@@ -366,69 +344,42 @@ loop:
 	}
 }
 
-func TestLegacyKeysAreMigrated(t *testing.T) {
+// RabbitMQ delivers a message again when the consumer dies before its ack.
+func TestRedeliveredMessageCountsOnce(t *testing.T) {
 	e := newEnv(t)
-	if err := e.mr.Set("analytics:views:"+postA+":"+day, "7"); err != nil {
-		t.Fatal(err)
+	view := newView(postA)
+	for range 2 { // in one batch, then in a later one
+		for range 2 {
+			if err := e.views.Append(view); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := e.newScheduler().Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
-	e.track(t, postA, 1)
-	if err := e.newScheduler().Tick(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if got := e.store.views(postA); got != 8 {
-		t.Fatalf("views = %d, want 8", got)
-	}
-	if e.mr.Exists("analytics:views:" + postA + ":" + day) {
-		t.Fatal("legacy key should be removed")
-	}
-}
-
-func TestDetailsHeldWhileRedisDownAreFlushedLater(t *testing.T) {
-	e := newEnv(t)
-	s := New(e.batches, e.details, e.store, e.pub, zap.NewNop())
-
-	e.mr.SetError("LOADING redis is down")
-	e.details.Append(buffer.ViewDetail{PostID: postA, ViewedAt: time.Now()})
-	if got := e.details.Held(); got != 1 {
-		t.Fatalf("held = %d, want 1", got)
-	}
-	if err := s.Tick(context.Background()); err == nil {
-		t.Fatal("expected error while redis is down")
-	}
-	e.mr.SetError("")
-	if err := s.Tick(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if got := e.details.Held(); got != 0 {
-		t.Fatalf("held = %d, want 0", got)
-	}
-	if got := e.store.detailCount(); got != 1 {
-		t.Fatalf("details = %d, want 1", got)
+	if v, _ := e.pub.last(postA); v != 1 || e.store.views(postA) != 1 {
+		t.Fatalf("published %d stored %d, want 1", v, e.store.views(postA))
 	}
 }
 
 func TestInvalidEntriesDoNotPoisonBatch(t *testing.T) {
 	e := newEnv(t)
-	e.track(t, postA, 1)
-	if err := e.views.Track("not-a-uuid", day); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.views.Track(postB, "bad-date"); err != nil {
-		t.Fatal(err)
-	}
 	bad := "x"
-	e.details.Append(buffer.ViewDetail{PostID: postB, ViewerID: &bad, ViewedAt: time.Now()})
-
+	good, noPost, noAuthor, noEvent := newView(postA), newView(bad), newView(postB), newView(postB)
+	good.ViewerID, noAuthor.AuthorID, noEvent.EventID = &bad, bad, bad
+	for _, v := range []buffer.View{noPost, noAuthor, noEvent, good} {
+		if err := e.views.Append(v); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := e.newScheduler().Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.store.views(postA); got != 1 {
-		t.Fatalf("postA = %d, want 1", got)
+	if len(e.store.saved) != 1 || e.store.saved[good.EventID].PostID != postA {
+		t.Fatalf("saved = %+v", e.store.saved)
 	}
-	if got := e.store.detailCount(); got != 2 {
-		t.Fatalf("details = %d, want 2", got)
-	}
-	if e.store.details[1].ViewerID != nil {
+	if e.store.saved[good.EventID].ViewerID != nil {
 		t.Fatal("invalid viewer id should be cleared")
 	}
 	if got := len(e.pending(t)); got != 0 {

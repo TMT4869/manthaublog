@@ -30,78 +30,63 @@ func TestSealEmptyCreatesNoBatch(t *testing.T) {
 	}
 }
 
-func TestSealMovesLiveKeysAndNewViewsGoToFreshKeys(t *testing.T) {
+func appendView(t *testing.T, rdb *redis.Client, event string) {
+	t.Helper()
+	if err := NewViews(rdb).Append(View{EventID: event, ViewedAt: time.Unix(0, 0)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSealLoadAck(t *testing.T) {
 	ctx := context.Background()
-	_, rdb := newRedis(t)
-	vb, db, b := NewViewBuffer(rdb), NewDetailBuffer(rdb), NewBatches(rdb)
-	ref := "https://example.com"
+	mr, rdb := newRedis(t)
+	b := NewBatches(rdb)
 
-	_ = vb.Track("p1", "2026-12-04")
-	_ = vb.Track("p1", "2026-12-04")
-	db.Append(ViewDetail{PostID: "p1", Referrer: &ref, ReadTimeSeconds: 3, ViewedAt: time.Unix(100, 0).UTC()})
-
+	appendView(t, rdb, "1")
+	appendView(t, rdb, "2")
+	_, _ = mr.RPush(liveViewsKey, "not json")
 	id, ok, err := b.Seal(ctx)
 	if err != nil || !ok {
 		t.Fatalf("seal: %v %v", ok, err)
 	}
-	_ = vb.Track("p1", "2026-12-04") // arrives after seal
+	appendView(t, rdb, "3") // waits for the next batch
 
-	batch, err := b.Load(ctx, id)
-	if err != nil {
-		t.Fatal(err)
+	for range 2 { // loading does not change a batch
+		batch, err := b.Load(ctx, id)
+		if err != nil || len(batch.Views) != 2 || batch.Views[1].EventID != "2" || batch.Malformed != 1 {
+			t.Fatalf("batch = %+v err %v", batch, err)
+		}
 	}
-	if len(batch.Counts) != 1 || batch.Counts[0].Views != 2 {
-		t.Fatalf("counts = %+v", batch.Counts)
-	}
-	if len(batch.Details) != 1 || *batch.Details[0].Referrer != ref || batch.Details[0].ReadTimeSeconds != 3 ||
-		!batch.Details[0].ViewedAt.Equal(time.Unix(100, 0)) {
-		t.Fatalf("details = %+v", batch.Details)
-	}
-
 	id2, ok, err := b.Seal(ctx)
-	if err != nil || !ok || id2 == id {
-		t.Fatalf("second seal: %s %v %v", id2, ok, err)
+	if err != nil || !ok {
+		t.Fatalf("second seal: %v %v", ok, err)
 	}
-	batch2, _ := b.Load(ctx, id2)
-	if len(batch2.Counts) != 1 || batch2.Counts[0].Views != 1 {
-		t.Fatalf("second batch counts = %+v", batch2.Counts)
+	if batch, _ := b.Load(ctx, id2); len(batch.Views) != 1 || batch.Views[0].EventID != "3" {
+		t.Fatalf("second batch = %+v", batch)
 	}
-
-	ids, _ := b.Pending(ctx)
-	if len(ids) != 2 || ids[0] != id || ids[1] != id2 {
+	if ids, _ := b.Pending(ctx); len(ids) != 2 || ids[0] != id || ids[1] != id2 {
 		t.Fatalf("pending = %v, want [%s %s]", ids, id, id2)
 	}
 
-	if err := b.Ack(ctx, id); err != nil {
-		t.Fatal(err)
+	for range 2 { // idempotent
+		if err := b.Ack(ctx, id); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := b.Ack(ctx, id); err != nil { // idempotent
-		t.Fatal(err)
-	}
-	ids, _ = b.Pending(ctx)
-	if len(ids) != 1 || ids[0] != id2 {
+	if ids, _ := b.Pending(ctx); len(ids) != 1 || ids[0] != id2 {
 		t.Fatalf("pending after ack = %v", ids)
 	}
-	if n, _ := rdb.Exists(ctx, batchViewsKey(id), batchDetailsKey(id)).Result(); n != 0 {
-		t.Fatal("acked batch keys must be deleted")
+	if mr.Exists(batchViewsKey(id)) {
+		t.Fatal("an acked batch must be deleted")
 	}
 }
 
-func TestMigrateLegacySkipsNonNumeric(t *testing.T) {
-	ctx := context.Background()
+// The consumer gives the message back to the broker when it cannot be stored.
+func TestAppendReportsAnUnavailableRedis(t *testing.T) {
 	mr, rdb := newRedis(t)
-	_ = mr.Set("analytics:views:p1:2026-12-04", "3")
-	_ = mr.Set("analytics:views:p2:2026-12-04", "garbage")
-	b := NewBatches(rdb)
-	n, err := b.MigrateLegacy(ctx)
-	if err != nil || n != 1 {
-		t.Fatalf("migrated %d err %v", n, err)
-	}
-	if v := mr.HGet(liveViewsKey, countField("p1", "2026-12-04")); v != "3" {
-		t.Fatalf("live field = %q", v)
-	}
-	if !mr.Exists("analytics:views:p2:2026-12-04") {
-		t.Fatal("non-numeric legacy key must be left for inspection")
+	mr.SetError("LOADING")
+	if err := NewViews(rdb).Append(View{EventID: "1"}); err == nil {
+		t.Fatal("expected an error")
 	}
 }
 
@@ -114,9 +99,7 @@ func TestPendingSinceReportsOldestBatch(t *testing.T) {
 	sealedAt := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	b.now = func() time.Time { return sealedAt }
 	for range 2 {
-		if err := NewViewBuffer(rdb).Track("p1", "2026-12-17"); err != nil {
-			t.Fatal(err)
-		}
+		appendView(t, rdb, "1")
 		if _, _, err := b.Seal(context.Background()); err != nil {
 			t.Fatal(err)
 		}
