@@ -24,6 +24,7 @@ class ContentInspectorTest {
                 """);
         // "Học Go trong 30 ngày" = 5, "Some bold text, a link and more." = 7 ("-" is not a word)
         assertThat(ContentInspector.wordCount(html)).isEqualTo(12);
+        assertThat(ContentInspector.wordCount(md.render("## 朝\n\n" + "静かな朝です。".repeat(100)))).isEqualTo(301);
         assertThat(ContentInspector.wordCount("")).isZero();
         assertThat(ContentInspector.wordCount(null)).isZero();
     }

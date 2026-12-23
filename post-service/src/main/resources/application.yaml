@@ -63,7 +63,7 @@ app:
     # Shared secret for service-to-service calls; blank turns the check off
     token: ${INTERNAL_API_TOKEN:}
   review:
-    # Automated review checks (GET /api/admin/posts/{id}/checks)
+    # Automated review checks (GET /api/admin/posts/{id}/checks); two Japanese or Chinese characters count as a word
     min-words: ${REVIEW_MIN_WORDS:300}
     # Hosts (and their subdomains) not counted as external links, comma separated
     internal-hosts: ${REVIEW_INTERNAL_HOSTS:localhost}

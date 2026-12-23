@@ -1,5 +1,6 @@
 package com.manthau.postservice.admin.checks;
 
+import com.manthau.postservice.shared.util.WordCount;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -19,13 +20,7 @@ final class ContentInspector {
     static int wordCount(String html) {
         Document doc = Jsoup.parseBodyFragment(html == null ? "" : html);
         doc.select("pre").remove();
-        String text = doc.body().text().trim();
-        if (text.isEmpty()) return 0;
-        int words = 0;
-        for (String token : text.split("\\s+")) {
-            if (token.codePoints().anyMatch(Character::isLetterOrDigit)) words++;
-        }
-        return words;
+        return WordCount.of(doc.body().text());
     }
 
     /**

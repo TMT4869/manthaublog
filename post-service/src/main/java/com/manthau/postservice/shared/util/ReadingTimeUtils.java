@@ -8,7 +8,6 @@ public final class ReadingTimeUtils {
 
     public static int estimate(String content) {
         if (content == null || content.isBlank()) return 0;
-        long wordCount = content.trim().split("\\s+").length;
-        return (int) Math.max(1, Math.ceil((double) wordCount / WORDS_PER_MINUTE));
+        return (int) Math.max(1, Math.ceil((double) WordCount.of(content) / WORDS_PER_MINUTE));
     }
 }
